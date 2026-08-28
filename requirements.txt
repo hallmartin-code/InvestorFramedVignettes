@@ -1,0 +1,22 @@
+# Investor Deal Summary - Python 3.11+
+
+# --- deck ingestion -------------------------------------------------------
+PyMuPDF>=1.24            # PDF page text, layout and drawing detection
+pdfplumber>=0.11         # table extraction from PDFs
+python-pptx>=1.0         # .pptx shapes, tables, charts and speaker notes
+
+# --- analysis -------------------------------------------------------------
+anthropic>=0.116         # Claude API: schema-constrained analysis
+pydantic>=2.9            # typed document model with evidence envelopes
+python-dotenv>=1.0       # local .env loading (a no-op in production)
+
+# --- rendering ------------------------------------------------------------
+reportlab>=4.2           # one-page PDF generation
+
+# --- notifications --------------------------------------------------------
+httpx>=0.27              # Resend API calls (also an anthropic dependency)
+
+# --- web ------------------------------------------------------------------
+fastapi>=0.110           # HTTP API and the upload page
+uvicorn[standard]>=0.27  # ASGI server
+python-multipart>=0.0.9  # multipart upload parsing

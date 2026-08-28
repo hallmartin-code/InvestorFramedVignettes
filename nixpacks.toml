@@ -1,0 +1,10 @@
+# Minimal, deliberately. Nixpacks detects Python from .python-version and
+# requirements.txt, and railway.json supplies the start command.
+#
+# LibreOffice (needed only to convert legacy binary .ppt uploads) is NOT
+# installed: it adds roughly 1GB to the image and lengthens every build. .pdf
+# and .pptx are unaffected; a .ppt upload fails with a clear message telling the
+# user to re-save it. To enable .ppt conversion, uncomment the lines below.
+#
+# [phases.setup]
+# aptPkgs = ["libreoffice-impress"]
