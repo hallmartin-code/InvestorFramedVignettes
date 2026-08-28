@@ -19,6 +19,7 @@ from typing import Dict, Optional
 
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.analysis.llm_client import LLMError
 from app.config import SUPPORTED_SUFFIXES, EmailSettings, Settings
@@ -32,6 +33,9 @@ configure(Settings.from_env().log_level)
 log = get_logger("web")
 
 app = FastAPI(title="Investor Deal Summary", docs_url=None, redoc_url=None)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 MAX_UPLOAD_MB = 32
 CHUNK = 1024 * 1024
@@ -89,6 +93,12 @@ def health() -> JSONResponse:
             "email_to": email.default_to if email.enabled else "",
         }
     )
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> FileResponse:
+    """Browsers request this path directly, regardless of the link tags."""
+    return FileResponse(STATIC_DIR / "favicon.ico", media_type="image/x-icon")
 
 
 @app.get("/", response_class=HTMLResponse)

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="TEN Capital Network">
+  <path d="M 14.26 59.58 A 37 37 0 0 1 53.22 13.14" stroke="#EE5A4E" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M 62.65 15.23 A 37 37 0 0 1 78.34 73.78" stroke="#F3A22A" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M 71.22 80.31 A 37 37 0 0 1 16.47 65.64" stroke="#35BEBB" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <circle cx="39.39" cy="37.36" r="10" fill="#EE5A4E"/>
+  <circle cx="66.44" cy="48.56" r="10" fill="#F3A22A"/>
+  <circle cx="43.03" cy="64.95" r="10" fill="#35BEBB"/>
+</svg>

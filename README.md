@@ -39,6 +39,29 @@ pip install -r requirements-dev.txt
 uvicorn web.server:app --reload --port 8000
 ```
 
+### Branding assets
+
+The favicon is generated, not hand-drawn: `python tools/make_favicon.py` writes
+the whole set into `web/static/` from the geometry and brand tokens in that
+script — regenerate at any size without hunting for a source file.
+
+| File | Used by |
+|---|---|
+| `favicon.png` | Anything expecting exactly that name (32x32) |
+| `favicon-16x16.png`, `favicon-32x32.png` | What desktop browsers draw in the tab |
+| `favicon-192x192.png`, `favicon-512x512.png` | Android home-screen shortcuts |
+| `favicon.svg` | Modern browsers — crisp at any size, 662 bytes |
+| `favicon.ico` | Older browsers and pinned tabs (16/32/48/64) |
+| `apple-touch-icon.png` | iOS home screen, on navy so it isn't composited on black |
+
+Tab icons are transparent so they read on light and dark browser chrome. Tests
+assert each PNG is the size its link tag claims, that nothing in the `<head>`
+404s, and that the mark's colours still match the page CSS.
+
+`.railwayignore` excludes `*.png`, so it carries an explicit `!web/static/**`
+exemption — without it the touch icon would be missing on Railway and nowhere
+else.
+
 ### The web UI
 
 TEN Capital's design: navy card, tri-colour brand rule, Sora / Inter / JetBrains

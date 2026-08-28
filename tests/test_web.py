@@ -168,3 +168,81 @@ def test_missing_api_key_is_reported_before_any_upload_work(client: TestClient, 
     response = client.post("/analyze", files={"deck": ("deck.pdf", b"%PDF-1.4", "application/pdf")})
     assert response.status_code == 503
     assert "ANTHROPIC_API_KEY" in response.json()["detail"]
+
+
+# ----------------------------------------------------------------------
+# Branding assets
+# ----------------------------------------------------------------------
+def test_favicon_is_served_at_the_root_path(client: TestClient):
+    """Browsers ask for /favicon.ico directly, whatever the link tags say."""
+    response = client.get("/favicon.ico")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/x-icon"
+    assert response.content[:4] == b"\x00\x00\x01\x00"  # ICO magic
+
+
+@pytest.mark.parametrize(
+    "path,content_type",
+    [
+        ("/static/favicon.svg", "image/svg+xml"),
+        ("/static/favicon.ico", "image/x-icon"),
+        ("/static/favicon.png", "image/png"),
+        ("/static/favicon-16x16.png", "image/png"),
+        ("/static/favicon-32x32.png", "image/png"),
+        ("/static/favicon-192x192.png", "image/png"),
+        ("/static/favicon-512x512.png", "image/png"),
+        ("/static/apple-touch-icon.png", "image/png"),
+    ],
+)
+def test_icon_assets_are_reachable(client: TestClient, path, content_type):
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith(content_type)
+    assert len(response.content) > 200
+
+
+@pytest.mark.parametrize("size", [16, 32, 192, 512])
+def test_png_icons_are_the_size_they_claim(size):
+    """A link tag advertising 32x32 must not point at some other resolution."""
+    from PIL import Image
+
+    with Image.open(Path("web/static") / f"favicon-{size}x{size}.png") as image:
+        assert image.size == (size, size)
+        assert image.mode in ("RGBA", "LA", "P")  # transparent for light and dark tabs
+
+
+def test_page_links_every_icon_it_ships(client: TestClient):
+    text = client.get("/").text
+    assert 'type="image/png" sizes="32x32" href="/static/favicon-32x32.png"' in text
+    assert 'type="image/png" sizes="16x16" href="/static/favicon-16x16.png"' in text
+    assert 'type="image/svg+xml" href="/static/favicon.svg"' in text
+    assert 'rel="apple-touch-icon" href="/static/apple-touch-icon.png"' in text
+    assert 'name="theme-color"' in text
+
+
+def test_every_linked_icon_actually_exists(client: TestClient):
+    """Nothing in the head may 404 - a broken icon link is invisible until shipped."""
+    import re
+
+    text = client.get("/").text
+    hrefs = re.findall(r'<link rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]+)"', text)
+    assert hrefs, "no icon links found"
+    for href in hrefs:
+        assert client.get(href).status_code == 200, f"{href} is linked but not served"
+
+
+def test_static_assets_survive_the_railway_ignore_rules():
+    """`*.png` in .railwayignore would otherwise strip the touch icon on deploy."""
+    rules = Path(".railwayignore").read_text(encoding="utf-8")
+    assert "!web/static/**" in rules
+
+
+def test_favicon_uses_the_page_brand_colours():
+    """The mark and the CSS must not drift apart."""
+    from web.pages import page_html
+
+    svg = Path("web/static/favicon.svg").read_text(encoding="utf-8")
+    page = page_html()
+    for colour in ("#EE5A4E", "#F3A22A", "#35BEBB"):
+        assert colour in svg
+        assert colour in page

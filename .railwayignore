@@ -11,3 +11,6 @@ venv/
 output/
 tests/
 *.png
+
+# ...but the served icons must ship.
+!web/static/**
