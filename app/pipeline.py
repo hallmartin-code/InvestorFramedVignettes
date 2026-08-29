@@ -1,4 +1,4 @@
-"""The end-to-end pipeline: deck file in, PDF and JSON out, result emailed."""
+"""The end-to-end pipeline: deck file in, vignette one-pager out, result emailed."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from app.analysis.llm_client import AnthropicClient, LLMClient
 from app.config import EmailSettings, Settings
 from app.ingestion import load_deck
 from app.models.deck import Deck
-from app.models.document import Document
+from app.models.analysis import Analysis
 from app.notifications.emailer import EmailOutcome, send_result_email
 from app.output.pdf_generator import generate_pdf
 from app.utils.logging import get_logger
@@ -24,7 +24,7 @@ log = get_logger("pipeline")
 @dataclass
 class Result:
     deck: Deck
-    document: Document
+    analysis: Analysis
     pdf_path: Path
     json_path: Optional[Path] = None
     email: EmailOutcome = None  # type: ignore[assignment]
@@ -60,16 +60,16 @@ def run(
     log.info("loaded %s: %s slides", Path(deck.source_path).name, deck.slide_count)
 
     client = client or AnthropicClient(settings)
-    document = analyze(deck, client, settings=settings, attach_source=settings.attach_pdf)
+    analysis = analyze(deck, client, settings=settings, attach_source=settings.attach_pdf)
 
-    stem = basename or slug(document.display_name())
-    pdf_path = generate_pdf(document, output_dir / f"{stem}_onepager.pdf")
+    stem = basename or slug(analysis.display_name())
+    pdf_path = generate_pdf(analysis, output_dir / f"{stem}_vignettes.pdf")
 
     json_path = None
     if write_json:
-        json_path = output_dir / f"{stem}_onepager.json"
+        json_path = output_dir / f"{stem}_vignettes.json"
         json_path.write_text(
-            json.dumps(document.model_dump(mode="json"), indent=2), encoding="utf-8"
+            json.dumps(analysis.model_dump(mode="json"), indent=2), encoding="utf-8"
         )
         log.info("wrote %s", json_path)
 
@@ -79,7 +79,7 @@ def run(
     else:
         extras = [json_path] if (email_settings.attach_json and json_path) else []
         outcome = send_result_email(
-            document,
+            analysis,
             pdf_path,
             to=email_to,
             config=email_settings,
@@ -89,7 +89,7 @@ def run(
 
     return Result(
         deck=deck,
-        document=document,
+        analysis=analysis,
         pdf_path=pdf_path,
         json_path=json_path,
         email=outcome,

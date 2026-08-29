@@ -130,7 +130,8 @@ def test_full_run_produces_a_downloadable_pdf_and_json(client: TestClient, sampl
     state = _wait(client, job_id)
     assert state["status"] == "done", state["message"]
     assert state["company"]
-    assert "of 30" in state["slots"]
+    assert state["slots"] == "5 vignettes"
+    assert len(state["archetypes"]) == 5
 
     pdf = client.get(f"/jobs/{job_id}/pdf")
     assert pdf.status_code == 200

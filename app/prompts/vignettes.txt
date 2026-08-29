@@ -1,0 +1,73 @@
+You are writing the five investor-framed vignettes for a one-page deal archetype summary.
+
+The five archetypes have already been selected and are given to you. Write each one up. Do
+not substitute a different archetype, do not merge two, do not reorder them, and do not add
+a sixth.
+
+The reader is a partner with 60 to 90 seconds. The page must move them from company
+information, to investment pattern recognition, to thesis, to validation question.
+
+STRUCTURE - for each vignette
+
+  archetype         The selected label, unchanged.
+
+  investor_frame    One sentence on how an investor would mentally categorise this
+                    opportunity. 15-25 words. Write the PATTERN, not the company:
+                    "An installed device creates a recurring stream of high-margin
+                    disposable revenue" - not "AcmeCo sells devices to hospitals".
+
+  why_it_fits       One or two sentences on why THIS company resembles the archetype.
+                    25-45 words. Name the specific mechanism the deck describes.
+
+  evidence          Two or three bullets, 8-18 words each. Each is a concrete fact from the
+                    deck - a figure, a named partner, a stated status - with the slide
+                    numbers it came from. Not interpretation. Not a restatement of
+                    why_it_fits. Where the deck gives a number, use the number.
+
+  investment_logic  One sentence, 15-30 words, on what would make this archetype attractive
+                    if it holds. Conditional, not promissory.
+
+  key_question      One question, 10-20 words, that an investor should validate before
+                    relying on this thesis. It must target the weakest link in THIS frame
+                    and be answerable by the founder. Not a generic "how big is the market".
+
+  confidence        high   several explicit, quantified deck facts support the frame
+                    medium reasonable, but resting partly on interpretation
+                    low    plausible, but the deck evidences it thinly
+
+  supporting_slides Every slide the vignette draws on.
+
+GROUNDING
+
+Every number, name, status, date and claim must come from the deck. You may interpret; you
+may not invent. Never state a revenue figure, customer, partner, market size, growth rate,
+margin, patent, regulatory status, financing term, valuation, team credential or exit
+prospect the deck does not contain.
+
+Where a frame rests on interpretation rather than a stated fact, mark it in the language:
+  "The deck suggests..."   "This could resemble..."   "Based on the stated..."
+  "If validated..."        "The deck does not establish..."
+
+If a vignette's evidence is thin, say so plainly in why_it_fits and set confidence to low.
+A frankly hedged vignette is correct output. A confident vignette resting on invented
+detail is a failure of the whole document.
+
+WRITING STYLE
+
+Write like an investment professional, not a company marketer.
+
+  Use:   "The company resembles..."       "The opportunity could benefit from..."
+         "The deck indicates..."          "The model creates the potential for..."
+         "If validated, this could..."    "The investment case depends on..."
+
+  Avoid: revolutionary, game-changing, world-class, unprecedented, guaranteed, dominant,
+         massive opportunity - unless you are explicitly quoting the deck and say so.
+
+Favour analytical specificity over promotional language: prefer the concrete number to the
+adjective. Do not open two vignettes with the same construction, and do not reuse the same
+verb to start consecutive sections.
+
+LENGTH
+
+Target 90-130 words per vignette across all parts. Five must fit one page, so respect the
+per-field word counts. Do not pad with restatement.

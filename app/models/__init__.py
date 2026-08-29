@@ -1,13 +1,23 @@
+from app.models.analysis import (
+    Analysis,
+    ArchetypeCandidate,
+    CompanyProfile,
+    Evidence,
+    EvidenceBullet,
+    Provenance,
+    Vignette,
+)
 from app.models.deck import Deck, Slide, Table
-from app.models.document import Document, Field, Provenance, TeamMember, TractionMetric
 
 __all__ = [
+    "Analysis",
+    "ArchetypeCandidate",
+    "CompanyProfile",
     "Deck",
-    "Document",
-    "Field",
+    "Evidence",
+    "EvidenceBullet",
     "Provenance",
     "Slide",
     "Table",
-    "TeamMember",
-    "TractionMetric",
+    "Vignette",
 ]

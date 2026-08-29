@@ -501,9 +501,9 @@ _TEMPLATE = """<!DOCTYPE html>
   <div class="card">
     <div class="eyebrow">Deck Analyzer</div>
     <h1>Pitch Deck<span class="arrow">&rarr;</span><span class="to">Investor One&#8209;Pager</span></h1>
-    <p class="lede">Upload a pitch deck and get a polished single-page investor PDF,
-       analyzed and structured by Claude. Fields the deck does not state are left
-       blank rather than estimated.</p>
+    <p class="lede">Upload a pitch deck and get a single-page PDF of five
+       investor-framed vignettes, positioning the company in familiar deal
+       archetypes. Every frame is grounded in the deck and cites its slides.</p>
 
     __WARNING__
 
@@ -619,15 +619,24 @@ _TEMPLATE = """<!DOCTYPE html>
            '<dd' + (tone ? ' class="' + tone + '"' : '') + '>' + esc(value) + '</dd></div>';
   }
 
+  function archetypeList(names) {
+    if (!names || !names.length) return '';
+    return '<ol style="margin:14px 0 0;padding-left:20px;font-size:13px;' +
+           'color:var(--ink-300);line-height:1.7">' +
+           names.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') +
+           '</ol>';
+  }
+
   function done(s) {
     form.classList.add('hidden');
     var emailTone = /^Emailed/.test(s.email || '') ? 'good'
                   : /failed/i.test(s.email || '')  ? 'bad' : 'warn';
     panel.innerHTML =
       '<p class="result-head">' + esc(s.company || 'One-pager ready') + '</p>' +
-      '<dl class="rows">' +
-        row('Fields populated', s.slots || '-', 'good') +
-        row('Below 60% confidence', s.flagged, s.flagged > 0 ? 'warn' : 'good') +
+      archetypeList(s.archetypes) +
+      '<dl class="rows" style="margin-top:14px">' +
+        row('Frames', s.slots || '-', 'good') +
+        row('Thinly evidenced', s.flagged, s.flagged > 0 ? 'warn' : 'good') +
         row('Estimated cost', '$' + s.cost) +
         row('Notification', s.email || 'not configured', emailTone) +
       '</dl>' +

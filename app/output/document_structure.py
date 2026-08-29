@@ -1,22 +1,25 @@
-"""The document structure contract for the one-page investor deal summary.
+"""The document structure contract for the one-page investor vignette summary.
 
 This module is the single source of truth for *what the document contains* -
-its regions, sections, field slots, value kinds, limits and allowed values -
-independent of any particular company. The extraction schema, the PDF layout
-and the human-readable template in ``templates/DOCUMENT_STRUCTURE.md`` are all
-derived from it, so a change here propagates rather than drifting.
+its regions, the six parts of a vignette, word budgets and limits - independent
+of any particular company. The extraction schema, the PDF layout and the
+human-readable template in ``templates/DOCUMENT_STRUCTURE.md`` all derive from
+it, so a change here propagates rather than drifting.
 
 Run ``python -m app.output.document_structure`` to regenerate that template.
 
-Nothing in this file describes a specific company. Placeholders are written in
-square brackets and are what the renderer prints when a slot is deliberately
-left blank in a specimen.
+Nothing here describes a specific company. Placeholders are written in square
+brackets and describe what belongs in the slot.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field as dc_field
+from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
+
+from app.analysis.archetype_library import DIMENSION_LABELS, DIMENSIONS
+
+VIGNETTE_COUNT = 5
 
 # ----------------------------------------------------------------------
 # Page contract
@@ -27,96 +30,106 @@ PAGE = {
     "width_pt": 612.0,
     "height_pt": 792.0,
     "pages": 1,
-    "margin_x_pt": 36.0,
-    "margin_top_pt": 34.0,
+    "margin_x_pt": 42.0,
+    "margin_top_pt": 38.0,
     "margin_bottom_pt": 34.0,
-    "body_left_column_pt": 297.0,
-    "body_right_column_pt": 221.0,
-    "gutter_pt": 22.0,
-    "column_split": "57% narrative (left) / 43% evidence (right)",
+    "layout": "single column - five stacked vignette cards between a header and a footer",
 }
 
 TYPOGRAPHY = {
     "family": "Open Sans, falling back to Arial, Helvetica, DejaVu Sans",
     "company_pt": 20.0,
-    "tagline_pt": 8.5,
-    "section_label_pt": 6.6,
-    "metric_label_pt": 6.0,
-    "metric_value_pt": 12.0,
+    "subtitle_pt": 10.5,
+    "description_pt": 8.6,
+    "archetype_pt": 10.5,
+    "label_pt": 6.4,
     "body_pt": 8.4,
-    "list_pt": 8.2,
+    "evidence_pt": 8.2,
+    "source_pt": 6.6,
     "footer_pt": 6.8,
     "min_body_pt": 7.5,
     "fit_policy": (
-        "Sizes and spacing step down through a bounded ladder until the content "
-        "fits one page; body text never goes below 7.5pt, and a two-page result "
-        "is an error rather than a silent outcome."
+        "Sizes and spacing step down through a bounded ladder until the five "
+        "vignettes fit one page; body and evidence text never go below 7.5pt, and "
+        "a two-page result is an error rather than a silent outcome. If the floor "
+        "is reached, generated copy is shortened - never the type."
     ),
 }
 
-CONFIDENCE = {
-    "scale": "float 0.0 - 1.0",
-    "high": ">= 0.85 - stated plainly in the deck",
-    "medium": "0.60 - 0.84 - stated partially, or implied by layout or adjacency",
-    "low": "< 0.60 - inferred; flagged in the footer caveat line",
-    "absent": "0.0 with a null value and an empty source_slides list",
-    "flag_threshold": 0.60,
-}
-
-# Every extracted slot carries this envelope in the output JSON.
-EVIDENCE_ENVELOPE: Tuple[Tuple[str, str], ...] = (
-    ("value", "The extracted value, or null when the deck does not supply it."),
-    ("confidence", "Float 0.0-1.0. See the confidence scale."),
-    ("source_slides", "Array of integer slide numbers the value was read from."),
+# ----------------------------------------------------------------------
+# Grounding
+# ----------------------------------------------------------------------
+CLASSIFICATION: Tuple[Tuple[str, str], ...] = (
+    ("FACT", "Explicitly stated in the deck."),
+    ("CALCULATION", "Derived arithmetically from numbers the deck supplies."),
     (
-        "note",
-        "Optional qualifier: how a figure was derived, which slides disagree, or "
-        "why confidence is low. Null when the value is stated plainly.",
+        "INTERPRETATION",
+        "A reasonable investor reading of several facts. Must be marked as such in "
+        "the language, never presented as fact.",
     ),
+    ("UNKNOWN", "Not supplied in the deck. Never filled with an assumption."),
 )
 
-PROVENANCE: Tuple[Tuple[str, str], ...] = (
-    ("source_filename", "Name of the ingested deck file."),
-    ("source_page_count", "Slide or page count detected at ingestion."),
-    ("extracted_at", "UTC ISO-8601 timestamp of the extraction run."),
-    ("model", "Model identifier used for extraction."),
-    ("input_tokens", "Prompt tokens consumed."),
-    ("output_tokens", "Completion tokens produced."),
-    ("estimated_cost_usd", "Estimated cost of the run."),
-    ("cached", "Whether the result was served from cache."),
-    ("ingest_warnings", "Non-fatal ingestion warnings (unreadable slides, etc.)."),
-    ("truncations", "Any content dropped for length, with the reason."),
+HEDGE_PHRASES: Tuple[str, ...] = (
+    "The deck suggests...",
+    "This could resemble...",
+    "Based on the stated...",
+    "If validated...",
+    "The deck does not establish...",
+)
+
+BANNED_LANGUAGE: Tuple[str, ...] = (
+    "revolutionary",
+    "game-changing",
+    "world-class",
+    "unprecedented",
+    "guaranteed",
+    "dominant",
+    "massive opportunity",
 )
 
 GROUNDING_RULES: Tuple[str, ...] = (
-    "Every printed value must be traceable to a slide in the source deck.",
-    "A slot the deck does not supply is left null and prints as 'Not stated' in "
-    "muted grey. No benchmark, sector average, or inferred figure is ever "
-    "substituted for missing data.",
-    "Figures derived arithmetically from deck numbers are permitted, but the "
-    "derivation is recorded in `note` and confidence is capped at 0.90.",
-    "Where two slides disagree, both figures are recorded and the conflict is "
-    "stated in `note` rather than silently resolved.",
-    "Never fabricate: revenue, customers, partners, market size, growth, margins, "
-    "pipeline, regulatory status, patents, financing terms, valuation, team "
-    "credentials, or exit prospects.",
-    "The footer states how many fields fell below the confidence flag threshold.",
+    "Every claim must be traceable to a slide in the source deck.",
+    "Never present an INTERPRETATION as a FACT, and never fill an UNKNOWN with an "
+    "assumption.",
+    "Never fabricate revenue, customers, partners, market size, growth, margins, "
+    "pipeline, regulatory status, patents, financing, valuation, team experience, "
+    "or exit opportunities.",
+    "Where evidence is thin, hedge explicitly in the language and set the "
+    "vignette's confidence to low. A frankly hedged vignette is correct output.",
+    "Do not force an archetype the evidence does not support; a weaker but honest "
+    "set of five beats five confident inventions.",
+    "Promotional language is barred unless quoted from the deck and attributed.",
 )
+
+# ----------------------------------------------------------------------
+# Archetype selection (brief section 9)
+# ----------------------------------------------------------------------
+SCORING: Tuple[Tuple[str, int, str], ...] = (
+    ("evidence_strength", 30, "How directly the deck supports this framing."),
+    ("investor_relevance", 20, "How much the frame helps a partner decide."),
+    ("distinctiveness", 15, "How much it adds that the other frames do not."),
+    ("business_model_fit", 15, "How well it matches the economics the deck describes."),
+    ("traction_validation_fit", 10, "Whether shown validation is consistent with it."),
+    ("strategic_insight", 10, "Whether it reveals something a summary would miss."),
+)
+
+SELECTION = {
+    "candidate_pool": "8 to 12 candidate archetypes are generated and scored.",
+    "selected": VIGNETTE_COUNT,
+    "distinctness": (
+        "Selection maximises coverage across the five dimensions below. Two frames "
+        "resting on the same evidence and leading to the same question are treated "
+        "as duplicates, and the lower-scoring one is dropped."
+    ),
+    "dimensions": {d: DIMENSION_LABELS[d] for d in DIMENSIONS},
+}
 
 
 # ----------------------------------------------------------------------
-# Field and section model
+# Field model
 # ----------------------------------------------------------------------
-KINDS = (
-    "text",  # short single-line string
-    "prose",  # a paragraph, word-capped
-    "currency",  # integer USD, rendered abbreviated ($2M, $350K)
-    "number",  # bare numeric
-    "enum",  # one of allowed_values
-    "date_text",  # a date or period as the deck expresses it
-    "list_text",  # array of short strings
-    "list_object",  # array of records, see item_fields
-)
+KINDS = ("text", "prose", "enum", "list_text", "list_object", "number")
 
 
 @dataclass(frozen=True)
@@ -128,348 +141,159 @@ class Field:
     placeholder: str = ""
     allowed_values: Tuple[str, ...] = ()
     max_items: Optional[int] = None
+    min_words: Optional[int] = None
     max_words: Optional[int] = None
     item_fields: Tuple[Tuple[str, str], ...] = ()
-    printed: bool = True  # False = captured in JSON, not shown on the page
+    printed: bool = True
     notes: str = ""
 
 
 @dataclass(frozen=True)
 class Section:
     id: str
-    title: str  # printed heading; "" for untitled chrome
-    region: str  # header | body_left | body_right | assessment | footer
+    title: str
+    region: str  # header | vignette | footer
     layout: str
     fields: Tuple[Field, ...] = ()
     notes: str = ""
 
 
-# ----------------------------------------------------------------------
-# The document
-# ----------------------------------------------------------------------
-STAGES = (
-    "Pre-Seed",
-    "Seed",
-    "Seed Extension",
-    "Series A",
-    "Series B",
-    "Series C+",
-    "Growth",
-    "Bridge",
-)
-
 SECTIONS: Tuple[Section, ...] = (
     Section(
-        id="identity",
+        id="header",
         title="",
         region="header",
         layout="identity_block",
         notes=(
-            "Company identity on the left, stage badge right-aligned on the same "
-            "baseline. Tagline, website and sector sit on one line beneath the name."
+            "Company name, the fixed document subtitle, and a one-line description "
+            "in the deck's own terms, above a full-width rule."
         ),
         fields=(
             Field("company_name", "Company", "text", True, "[COMPANY NAME]"),
             Field(
-                "tagline",
-                "Tagline",
+                "document_subtitle",
+                "Subtitle",
                 "text",
-                False,
-                "[One-line positioning statement, in the deck's own words]",
-                max_words=12,
+                True,
+                "Investor Deal Archetypes",
+                notes="Fixed string; not extracted.",
             ),
-            Field("website", "Website", "text", False, "[domain.com]"),
             Field(
-                "stage",
-                "Stage",
+                "one_sentence_description",
+                "Description",
+                "prose",
+                True,
+                "[What the company does, in the deck's own terms]",
+                max_words=25,
+            ),
+            Field("sector", "Sector", "text", False, "[Sector / sub-sector]"),
+            Field("stage", "Stage", "text", False, "[Stage, only if the deck states it]"),
+        ),
+    ),
+    Section(
+        id="vignette",
+        title="N | ARCHETYPE NAME",
+        region="vignette",
+        layout="numbered_card",
+        notes=(
+            f"Repeated exactly {VIGNETTE_COUNT} times. Each card is a numbered rule, "
+            "the archetype in small caps, then five labelled parts. Target 90-130 "
+            "words per vignette across all parts."
+        ),
+        fields=(
+            Field(
+                "archetype",
+                "Archetype",
+                "text",
+                True,
+                "[Investor-recognisable label]",
+                min_words=2,
+                max_words=6,
+                notes="A familiar mental model beats a creative marketing label.",
+            ),
+            Field(
+                "investor_frame",
+                "Investor Frame",
+                "prose",
+                True,
+                "[One sentence on how an investor would mentally categorise this "
+                "opportunity - the pattern, not the company]",
+                min_words=15,
+                max_words=25,
+            ),
+            Field(
+                "why_it_fits",
+                "Why It Fits",
+                "prose",
+                True,
+                "[One or two sentences on why THIS company resembles the archetype, "
+                "referencing the mechanism the deck describes]",
+                min_words=25,
+                max_words=45,
+            ),
+            Field(
+                "evidence",
+                "Deck Evidence",
+                "list_object",
+                True,
+                "[A concrete fact from the deck - a figure, a named partner, a "
+                "stated status - not interpretation]",
+                max_items=3,
+                max_words=18,
+                item_fields=(
+                    ("statement", "The fact, 8-18 words, with its figure where given."),
+                    ("slides", "Array of slide numbers the fact was read from."),
+                ),
+                notes="Two or three bullets. Never a restatement of Why It Fits.",
+            ),
+            Field(
+                "investment_logic",
+                "Investment Logic",
+                "prose",
+                True,
+                "[One sentence on what would make this archetype attractive if it "
+                "holds - conditional, not promissory]",
+                min_words=15,
+                max_words=30,
+            ),
+            Field(
+                "key_question",
+                "Key Question",
+                "prose",
+                True,
+                "[The question to validate before relying on this thesis - targeting "
+                "the weakest link in the frame, answerable by the founder]",
+                min_words=10,
+                max_words=20,
+            ),
+            Field(
+                "confidence",
+                "Confidence",
                 "enum",
-                False,
-                "[STAGE]",
-                allowed_values=STAGES,
-                notes="Only if the deck states or clearly implies it; note the inference.",
-            ),
-            Field("sector", "Sector", "text", True, "[Sector / Industry]"),
-            Field(
-                "sub_sector",
-                "Sub-sector",
-                "text",
-                False,
-                "[Specific sub-sector and regulatory class]",
+                True,
+                "[high | medium | low]",
+                allowed_values=("high", "medium", "low"),
                 printed=False,
-                notes="Held in JSON; surfaces on the page only if the sector line is short.",
+                notes="Drives the confidence dot printed beside the archetype.",
             ),
-            Field("hq_location", "HQ", "text", False, "[City, Country]", printed=False),
-            Field("founded_year", "Founded", "number", False, "[YYYY]", printed=False),
-        ),
-    ),
-    Section(
-        id="deal_strip",
-        title="",
-        region="header",
-        layout="metric_strip",
-        notes=(
-            "Five equal cells across the full width, directly beneath the identity "
-            "block. Label above value. An unsupplied cell prints 'Not stated'."
-        ),
-        fields=(
-            Field("raise_amount_usd", "RAISE", "currency", True, "[$X.XM]"),
-            Field("pre_money_valuation_usd", "PRE-MONEY", "currency", False, "[$X.XM]"),
             Field(
-                "instrument",
-                "INSTRUMENT",
-                "text",
-                False,
-                "[Instrument, rate, discount, cap]",
-                max_words=12,
-            ),
-            Field("amount_committed_usd", "COMMITTED", "currency", False, "[$XXXK]"),
-            Field(
-                "close_date",
-                "CLOSE",
-                "date_text",
-                False,
-                "[Target close, or tranche schedule]",
-                max_words=10,
-            ),
-            Field("min_check_usd", "Min check", "currency", False, "[$XXK]", printed=False),
-        ),
-    ),
-    Section(
-        id="problem",
-        title="PROBLEM",
-        region="body_left",
-        layout="prose_block",
-        notes="What is broken today, quantified as the deck quantifies it.",
-        fields=(
-            Field(
-                "problem",
-                "Problem",
-                "prose",
+                "dimension",
+                "Dimension",
+                "enum",
                 True,
-                "[The problem as the deck frames it: who suffers it, how large it is, "
-                "and what it costs. Use the deck's own figures and cite nothing else.]",
-                max_words=60,
-            ),
-        ),
-    ),
-    Section(
-        id="solution",
-        title="SOLUTION",
-        region="body_left",
-        layout="prose_block",
-        notes="What the company sells and the mechanism by which it works.",
-        fields=(
-            Field(
-                "solution",
-                "Solution",
-                "prose",
-                True,
-                "[The product and its mechanism of action, in concrete terms: what it "
-                "is, what it does, and how it is delivered to the user.]",
-                max_words=55,
-            ),
-        ),
-    ),
-    Section(
-        id="business_model",
-        title="BUSINESS MODEL",
-        region="body_left",
-        layout="prose_block",
-        notes="How revenue is earned. Include price points and margins where stated.",
-        fields=(
-            Field(
-                "business_model",
-                "Business model",
-                "prose",
-                True,
-                "[Revenue model, pricing, unit economics and margin structure as "
-                "stated in the deck. Name the model type where it is recognisable.]",
-                max_words=50,
-            ),
-        ),
-    ),
-    Section(
-        id="go_to_market",
-        title="GO-TO-MARKET",
-        region="body_left",
-        layout="prose_block",
-        notes="Route to the customer, and who inside the customer actually buys.",
-        fields=(
-            Field(
-                "go_to_market",
-                "Go-to-market",
-                "prose",
-                False,
-                "[Channels, named partners or distributors, sales motion, and the "
-                "identified economic buyer.]",
-                max_words=45,
-            ),
-        ),
-    ),
-    Section(
-        id="use_of_funds",
-        title="USE OF FUNDS",
-        region="body_left",
-        layout="bullet_list",
-        notes="Line items only, in the deck's order. No invented allocations.",
-        fields=(
-            Field(
-                "use_of_funds",
-                "Use of funds",
-                "list_text",
-                False,
-                "[Funded workstream or milestone]",
-                max_items=5,
-                max_words=12,
-            ),
-        ),
-    ),
-    Section(
-        id="traction",
-        title="TRACTION",
-        region="body_right",
-        layout="metric_grid",
-        notes=(
-            "Two-column grid of evidence cells. Each cell prints the value above a "
-            "muted 'label - period' caption. Only milestones the deck evidences."
-        ),
-        fields=(
-            Field(
-                "traction_metrics",
-                "Traction",
-                "list_object",
-                False,
-                "[Evidenced milestone]",
-                max_items=6,
-                item_fields=(
-                    ("label", "Short metric name, e.g. 'Product status', 'Pilot sites'."),
-                    ("value", "The evidenced fact, with its figure. Max 12 words."),
-                    ("period", "When it was true, as the deck dates it, or 'Current'."),
-                    ("source_slide", "Integer slide number carrying the claim."),
-                ),
-            ),
-        ),
-    ),
-    Section(
-        id="market",
-        title="MARKET",
-        region="body_right",
-        layout="market_trio",
-        notes=(
-            "TAM / SAM / SOM as three abbreviated figures on one row, with the "
-            "sizing methodology in a prose note beneath. Any figure the deck omits "
-            "prints 'Not stated' rather than being derived from the other two."
-        ),
-        fields=(
-            Field("tam_usd", "TAM", "currency", False, "[$X.XB]"),
-            Field("sam_usd", "SAM", "currency", False, "[$X.XB]"),
-            Field("som_usd", "SOM", "currency", False, "[$XXXM]"),
-            Field(
-                "market_note",
-                "Sizing basis",
-                "prose",
-                False,
-                "[How the deck derives these figures - unit counts, price per unit, "
-                "penetration assumption and time horizon - plus any adjacent markets "
-                "the deck names separately.]",
-                max_words=45,
-            ),
-        ),
-    ),
-    Section(
-        id="team",
-        title="TEAM",
-        region="body_right",
-        layout="roster",
-        notes=(
-            "Name and role in ink, the claimed credential in muted grey after a "
-            "separator. Only credentials the deck itself asserts."
-        ),
-        fields=(
-            Field(
-                "team",
-                "Team",
-                "list_object",
-                False,
-                "[Named operator or advisor]",
-                max_items=5,
-                item_fields=(
-                    ("name", "Name and post-nominals as the deck gives them."),
-                    ("role", "Title, plus commitment level where stated (Full-Time)."),
-                    ("background", "The credential the deck claims. Max 10 words."),
-                ),
-            ),
-        ),
-    ),
-    Section(
-        id="competition",
-        title="COMPETITION",
-        region="body_right",
-        layout="competitor_list",
-        notes=(
-            "Named competitors separated by a middot, then the differentiation "
-            "statement. Claims the company makes about itself are attributed "
-            "('claimed', 'the deck states')."
-        ),
-        fields=(
-            Field(
-                "competitors",
-                "Competitors",
-                "list_text",
-                False,
-                "[Competitor name (category, price point)]",
-                max_items=4,
-                max_words=10,
+                "[Which dimension of the deal this frame illuminates]",
+                allowed_values=DIMENSIONS,
+                printed=False,
+                notes="Used to enforce that the five frames are not near-duplicates.",
             ),
             Field(
-                "differentiation",
-                "Differentiation",
-                "prose",
-                False,
-                "[What the company claims separates it, with the claim attributed to "
-                "the deck rather than asserted as established fact.]",
-                max_words=45,
-            ),
-        ),
-    ),
-    Section(
-        id="assessment",
-        title="TEN Capital analysis - AI-generated",
-        region="assessment",
-        layout="three_column_band",
-        notes=(
-            "A ruled band across the foot of the page in three equal columns. This "
-            "is the only region containing analysis rather than extraction, and it "
-            "is labelled as such. Each column takes exactly three bullets."
-        ),
-        fields=(
-            Field(
-                "key_strengths",
-                "STRENGTHS",
+                "supporting_slides",
+                "Supporting slides",
                 "list_text",
                 True,
-                "[An evidenced strength, with the specific fact that supports it]",
-                max_items=3,
-                max_words=16,
-            ),
-            Field(
-                "key_risks",
-                "RISKS",
-                "list_text",
-                True,
-                "[A material risk, stated concretely - including internal "
-                "inconsistencies between slides]",
-                max_items=3,
-                max_words=16,
-            ),
-            Field(
-                "missing_information",
-                "REQUEST FROM FOUNDER",
-                "list_text",
-                True,
-                "[Diligence item the deck does not answer, phrased as an ask]",
-                max_items=3,
-                max_words=16,
+                "[Every slide number the vignette draws on]",
+                max_items=12,
+                notes='Printed compactly as "Source: Slides 5, 8, 11".',
             ),
         ),
     ),
@@ -478,25 +302,30 @@ SECTIONS: Tuple[Section, ...] = (
         title="",
         region="footer",
         layout="footer_line",
-        notes=(
-            "One centred line, plus a caveat line whenever any field fell below the "
-            "confidence flag threshold."
-        ),
+        notes="A rule, then two centred lines.",
         fields=(
             Field(
-                "footer_line",
-                "Footer",
+                "source_line",
+                "Source",
                 "text",
                 True,
-                "Generated by TEN Capital - [SOURCE FILENAME] - [DD Mon YYYY] - Internal use only",
+                "Source: Company Pitch Deck  -  [SOURCE FILENAME]  -  [N] slides",
+            ),
+            Field(
+                "disclaimer",
+                "Disclaimer",
+                "text",
+                True,
+                "Analysis based solely on information supplied in the deck. "
+                "Generated by TEN Capital - [DD Mon YYYY] - Internal use only",
             ),
             Field(
                 "confidence_caveat",
                 "Confidence caveat",
                 "text",
                 False,
-                "[N] field(s) - below 60% confidence - verify before relying on it",
-                notes="Printed only when at least one field is below the flag threshold.",
+                "[N] vignette(s) rest on limited evidence - verify before relying on them",
+                notes="Printed only when a vignette's confidence is low.",
             ),
         ),
     ),
@@ -510,54 +339,40 @@ def section(section_id: str) -> Optional[Section]:
     return next((s for s in SECTIONS if s.id == section_id), None)
 
 
+def vignette_fields() -> Tuple[Field, ...]:
+    found = section("vignette")
+    return found.fields if found else ()
+
+
+def header_fields() -> Tuple[Field, ...]:
+    found = section("header")
+    return found.fields if found else ()
+
+
 def all_fields() -> List[Field]:
     return [f for s in SECTIONS for f in s.fields]
 
 
-def printed_fields() -> List[Field]:
-    return [f for f in all_fields() if f.printed]
-
-
-def extraction_field_ids() -> List[str]:
-    """Field ids the extraction pass must fill (everything but rendered chrome)."""
-    return [f.id for f in all_fields() if f.id not in ("footer_line", "confidence_caveat")]
-
-
-def sections_in(region: str) -> List[Section]:
-    return [s for s in SECTIONS if s.region == region]
+def word_budget() -> Dict[str, Tuple[Optional[int], Optional[int]]]:
+    return {f.id: (f.min_words, f.max_words) for f in vignette_fields() if f.max_words}
 
 
 # ----------------------------------------------------------------------
 # Template rendering
 # ----------------------------------------------------------------------
-_REGION_TITLES: Dict[str, str] = {
-    "header": "Header",
-    "body_left": "Body - left column (narrative)",
-    "body_right": "Body - right column (evidence)",
-    "assessment": "Assessment band",
-    "footer": "Footer",
-}
-
-
-def _fmt_cell(value: str) -> str:
-    return (value or "-").replace("|", r"\|")
-
-
-def _field_row(f: Field) -> str:
+def _row(f: Field) -> str:
     limits: List[str] = []
+    if f.min_words and f.max_words:
+        limits.append(f"{f.min_words}-{f.max_words} words")
+    elif f.max_words:
+        limits.append(f"max {f.max_words} words")
     if f.max_items:
         limits.append(f"max {f.max_items} items")
-    if f.max_words:
-        limits.append(f"max {f.max_words} words")
     allowed = ", ".join(f.allowed_values) if f.allowed_values else "-"
-    return "| `{id}` | {label} | {kind} | {req} | {ph} | {limits} | {allowed} |".format(
-        id=f.id,
-        label=_fmt_cell(f.label),
-        kind=f.kind + ("" if f.printed else " *(json only)*"),
-        req="yes" if f.required else "no",
-        ph=_fmt_cell(f.placeholder),
-        limits=_fmt_cell(", ".join(limits)),
-        allowed=_fmt_cell(allowed),
+    kind = f.kind + ("" if f.printed else " *(json only)*")
+    return (
+        f"| `{f.id}` | {f.label} | {kind} | {'yes' if f.required else 'no'} | "
+        f"{f.placeholder.replace('|', chr(92) + '|')} | {', '.join(limits) or '-'} | {allowed} |"
     )
 
 
@@ -565,31 +380,47 @@ def render_markdown() -> str:
     out: List[str] = []
     add = out.append
 
-    add("# Investor Deal Summary - One-Page Document Structure")
+    add("# Investor Deal Archetypes - One-Page Document Structure")
     add("")
     add(
-        "_Structure template v1.0. Generated from `app/output/document_structure.py` - "
-        "edit that module, not this file._"
+        "_Structure template v2.0. Generated from `app/output/document_structure.py` "
+        "- edit that module, not this file._"
     )
     add("")
     add(
-        "The document contract for the single-page investor summary produced from any "
-        "uploaded pitch deck. It defines regions, sections, field slots, value kinds, "
-        "limits and allowed values. It contains no company-specific content: every "
-        "value below is a placeholder describing what belongs in the slot."
+        f"The document contract for the single-page investor summary produced from any "
+        f"uploaded pitch deck. The page carries **{VIGNETTE_COUNT} investor-framed "
+        "vignettes** that position the company in familiar deal archetypes. It defines "
+        "regions, the parts of a vignette, word budgets and limits, and contains no "
+        "company-specific content: every value below is a placeholder."
     )
     add("")
 
-    # -- page contract
+    add("## Purpose")
+    add("")
+    add("The document does not answer *what does this startup do?* It answers:")
+    add("")
+    add("> What familiar investment patterns does this opportunity resemble, and why")
+    add("> might those patterns matter?")
+    add("")
+    add(
+        "It should move a reader from company information, to investment pattern "
+        "recognition, to thesis, to validation question in 60-90 seconds."
+    )
+    add("")
+
     add("## Page contract")
     add("")
-    add(f"- **Size / orientation:** {PAGE['size']}, {PAGE['orientation']} "
-        f"({PAGE['width_pt']:.0f} x {PAGE['height_pt']:.0f} pt)")
+    add(
+        f"- **Size / orientation:** {PAGE['size']}, {PAGE['orientation']} "
+        f"({PAGE['width_pt']:.0f} x {PAGE['height_pt']:.0f} pt)"
+    )
     add(f"- **Pages:** exactly {PAGE['pages']}")
-    add(f"- **Margins (pt):** x {PAGE['margin_x_pt']:.0f}, top {PAGE['margin_top_pt']:.0f}, "
-        f"bottom {PAGE['margin_bottom_pt']:.0f}")
-    add(f"- **Columns:** {PAGE['column_split']} - left {PAGE['body_left_column_pt']:.0f} pt, "
-        f"right {PAGE['body_right_column_pt']:.0f} pt, gutter {PAGE['gutter_pt']:.0f} pt")
+    add(
+        f"- **Margins (pt):** x {PAGE['margin_x_pt']:.0f}, top {PAGE['margin_top_pt']:.0f}, "
+        f"bottom {PAGE['margin_bottom_pt']:.0f}"
+    )
+    add(f"- **Layout:** {PAGE['layout']}")
     add(f"- **Type:** {TYPOGRAPHY['family']}")
     sizes = ", ".join(
         f"{k.replace('_pt', '')} {v}"
@@ -601,124 +432,139 @@ def render_markdown() -> str:
     add(f"- **Fit policy:** {TYPOGRAPHY['fit_policy']}")
     add("")
 
-    # -- reading order
     add("## Reading order")
     add("")
     add("```")
     add("+--------------------------------------------------------------+")
-    add("| COMPANY NAME                                       [ STAGE ] |")
-    add("| tagline - website - sector                                   |")
+    add("| COMPANY NAME                                                 |")
+    add("| Investor Deal Archetypes                                     |")
+    add("| [one-line company description]                               |")
     add("+--------------------------------------------------------------+")
-    add("| RAISE | PRE-MONEY | INSTRUMENT | COMMITTED |      CLOSE      |")
-    add("+---------------------------------+----------------------------+")
-    add("| PROBLEM                         | TRACTION                   |")
-    add("| SOLUTION                        |   (2-col metric grid)      |")
-    add("| BUSINESS MODEL                  | MARKET                     |")
-    add("| GO-TO-MARKET                    |   TAM | SAM | SOM + basis  |")
-    add("| USE OF FUNDS                    | TEAM                       |")
-    add("|                                 | COMPETITION                |")
-    add("+---------------------------------+----------------------------+")
-    add("| TEN Capital analysis - AI-generated                          |")
-    add("| STRENGTHS      | RISKS           | REQUEST FROM FOUNDER      |")
+    add("| 1 | ARCHETYPE NAME                                     (o)   |")
+    add("|     Investor Frame   ...                                     |")
+    add("|     Why It Fits      ...                                     |")
+    add("|     Deck Evidence    - ...                                   |")
+    add("|                      - ...                                   |")
+    add("|     Investment Logic ...                                     |")
+    add("|     Key Question     ...              Source: Slides 5, 8    |")
     add("+--------------------------------------------------------------+")
-    add("| Generated by TEN Capital - [FILE] - [DATE] - Internal use    |")
+    add("| 2 | ARCHETYPE NAME                                           |")
+    add("| 3 | ARCHETYPE NAME                                           |")
+    add("| 4 | ARCHETYPE NAME                                           |")
+    add("| 5 | ARCHETYPE NAME                                           |")
+    add("+--------------------------------------------------------------+")
+    add("| Source: Company Pitch Deck - [FILE] - [N] slides             |")
+    add("| Analysis based solely on information supplied in the deck    |")
     add("+--------------------------------------------------------------+")
     add("```")
     add("")
 
-    # -- evidence envelope
-    add("## Evidence envelope")
+    add("## Sections")
     add("")
-    add("Every extracted field is stored as an object with this shape, not as a bare value:")
+    for sec in SECTIONS:
+        heading = sec.title or f"({sec.id} - untitled chrome)"
+        add(f"### {heading}")
+        add("")
+        add(f"- **id:** `{sec.id}`")
+        add(f"- **region:** `{sec.region}`")
+        add(f"- **layout:** `{sec.layout}`")
+        if sec.notes:
+            add(f"- **notes:** {sec.notes}")
+        add("")
+        add("| Field | Label | Kind | Required | Placeholder | Limits | Allowed values |")
+        add("|---|---|---|---|---|---|---|")
+        for f in sec.fields:
+            add(_row(f))
+        add("")
+        for f in sec.fields:
+            if f.item_fields:
+                add(f"`{f.id}` item shape:")
+                add("")
+                add("| Key | Contents |")
+                add("|---|---|")
+                for key, meaning in f.item_fields:
+                    add(f"| `{key}` | {meaning} |")
+                add("")
+            if f.notes:
+                add(f"> `{f.id}`: {f.notes}")
+                add("")
+
+    add("## Archetype selection")
     add("")
-    add("| Property | Meaning |")
+    add(f"- {SELECTION['candidate_pool']}")
+    add(f"- The highest-scoring **{SELECTION['selected']}** distinct frames are printed.")
+    add(f"- {SELECTION['distinctness']}")
+    add("")
+    add("Each candidate is scored out of 100:")
+    add("")
+    add("| Component | Weight | Meaning |")
+    add("|---|---|---|")
+    for name, weight, meaning in SCORING:
+        add(f"| `{name}` | {weight} | {meaning} |")
+    add("")
+    add("A good set collectively covers these dimensions:")
+    add("")
+    add("| Dimension | Illuminates |")
     add("|---|---|")
-    for name, meaning in EVIDENCE_ENVELOPE:
-        add(f"| `{name}` | {meaning} |")
-    add("")
-    add("**Confidence scale**")
-    add("")
-    for key in ("high", "medium", "low", "absent"):
-        add(f"- **{key}** - {CONFIDENCE[key]}")
-    add(f"- Fields below **{CONFIDENCE['flag_threshold']}** are counted in the footer caveat.")
+    for key, label in SELECTION["dimensions"].items():
+        add(f"| `{key}` | {label} |")
     add("")
 
-    # -- grounding
-    add("## Grounding rules")
+    add("## Grounding")
+    add("")
+    add("Every extracted item is classified internally as one of:")
+    add("")
+    add("| Class | Meaning |")
+    add("|---|---|")
+    for name, meaning in CLASSIFICATION:
+        add(f"| `{name}` | {meaning} |")
+    add("")
+    add("**Rules**")
     add("")
     for rule in GROUNDING_RULES:
         add(f"- {rule}")
     add("")
-
-    # -- sections by region
-    add("## Sections")
+    add("Where evidence is insufficient, use hedging language such as:")
     add("")
-    for region, region_title in _REGION_TITLES.items():
-        region_sections = sections_in(region)
-        if not region_sections:
-            continue
-        add(f"### {region_title}")
-        add("")
-        for sec in region_sections:
-            heading = sec.title or f"({sec.id} - untitled chrome)"
-            add(f"#### {heading}")
-            add("")
-            add(f"- **id:** `{sec.id}`")
-            add(f"- **layout:** `{sec.layout}`")
-            if sec.notes:
-                add(f"- **notes:** {sec.notes}")
-            add("")
-            add("| Field | Label | Kind | Required | Placeholder | Limits | Allowed values |")
-            add("|---|---|---|---|---|---|---|")
-            for f in sec.fields:
-                add(_field_row(f))
-            add("")
-            for f in sec.fields:
-                if f.item_fields:
-                    add(f"`{f.id}` item shape:")
-                    add("")
-                    add("| Key | Contents |")
-                    add("|---|---|")
-                    for key, meaning in f.item_fields:
-                        add(f"| `{key}` | {meaning} |")
-                    add("")
-                if f.notes:
-                    add(f"> `{f.id}`: {f.notes}")
-                    add("")
-
-    # -- provenance
-    add("## Provenance block")
+    for phrase in HEDGE_PHRASES:
+        add(f"- \"{phrase}\"")
     add("")
-    add("Recorded once per document in the output JSON, outside the field map:")
-    add("")
-    add("| Key | Meaning |")
-    add("|---|---|")
-    for name, meaning in PROVENANCE:
-        add(f"| `{name}` | {meaning} |")
+    add(
+        "**Barred language** (unless quoted from the deck and attributed): "
+        + ", ".join(BANNED_LANGUAGE)
+        + "."
+    )
     add("")
 
-    # -- json skeleton
     add("## Output JSON skeleton")
     add("")
     add("```json")
     add("{")
-    body: List[str] = []
-    for f in all_fields():
-        if f.id in ("footer_line", "confidence_caveat"):
-            continue
-        empty = "[]" if f.kind.startswith("list") else "null"
-        body.append(
-            f'  "{f.id}": {{ "value": {empty}, "confidence": 0.0, '
-            '"source_slides": [], "note": null }'
-        )
-    add(",\n".join(body) + ",")
-    add('  "provenance": {')
+    add('  "profile": { "company_name": "", "one_sentence_description": "", "...": [] },')
+    add('  "candidates": [')
+    add('    { "archetype": "", "dimension": "", "rationale": "",')
     add(
-        ",\n".join(
-            f'    "{name}": null' for name, _ in PROVENANCE
-        )
+        "      "
+        + ", ".join(f'"{name}": 0' for name, _, _ in SCORING)
+        + ","
     )
-    add("  }")
+    add('      "supporting_slides": [], "selected": false }')
+    add("  ],")
+    add('  "vignettes": [')
+    add("    {")
+    add('      "number": 1,')
+    for f in vignette_fields():
+        if f.id == "evidence":
+            add('      "evidence": [ { "statement": "", "slides": [] } ],')
+        elif f.id == "supporting_slides":
+            add('      "supporting_slides": []')
+        else:
+            add(f'      "{f.id}": "",')
+    add("    }")
+    add("  ],")
+    add('  "coverage_note": "",')
+    add('  "validation_notes": [],')
+    add('  "provenance": { "source_filename": "", "source_page_count": 0, "model": "" }')
     add("}")
     add("```")
     add("")

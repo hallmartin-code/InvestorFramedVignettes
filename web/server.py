@@ -56,6 +56,7 @@ class Job:
     slots: str = ""
     cost: float = 0.0
     flagged: int = 0
+    archetypes: list = field(default_factory=list)
     email: str = ""
 
     def public(self) -> dict:
@@ -68,6 +69,7 @@ class Job:
             "slots": self.slots,
             "cost": round(self.cost, 3),
             "flagged": self.flagged,
+            "archetypes": self.archetypes,
             "email": self.email,
         }
 
@@ -230,13 +232,14 @@ def _process(job: Job, deck_path: Path, settings: Settings) -> None:
         _fail(job, f"Unexpected error: {exc}")
         return
 
-    document = result.document
+    analysis = result.analysis
     job.pdf_path = result.pdf_path
     job.json_path = result.json_path
-    job.company = document.display_name()
-    job.slots = f"{document.known_count()} of {len(document.fields())}"
-    job.cost = document.provenance.estimated_cost_usd
-    job.flagged = len(document.flagged_fields())
+    job.company = analysis.display_name()
+    job.slots = f"{len(analysis.vignettes)} vignettes"
+    job.archetypes = [v.archetype for v in analysis.vignettes]
+    job.cost = analysis.provenance.estimated_cost_usd
+    job.flagged = len(analysis.low_confidence())
     job.email = result.email.summary()
     job.status = "done"
     job.message = "Ready."

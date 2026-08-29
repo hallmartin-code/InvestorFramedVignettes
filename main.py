@@ -29,8 +29,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="main.py",
         description=(
-            "Analyse a pitch deck with Claude and render a one-page investor deal "
-            "summary (PDF + JSON), grounded entirely in the deck's own content."
+            "Analyse a pitch deck with Claude and render five investor-framed "
+            "vignettes that position the company in familiar deal archetypes, "
+            "grounded entirely in the deck's own content."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
@@ -126,21 +127,26 @@ def main(argv=None) -> int:
         step(f"Could not fit the content on one page: {exc}")
         return EXIT_RENDER_ERROR
 
-    document = result.document
-    flagged = document.flagged_fields()
+    analysis = result.analysis
+    low = analysis.low_confidence()
 
     step("")
     step(f"  Deck        {Path(result.deck.source_path).name}")
     step(f"  Slides      {result.deck.slide_count} ({result.deck.text_slide_count} with text)")
-    step(f"  Company     {document.display_name()}")
-    step(f"  Slots       {document.known_count()} of {len(document.fields())} populated")
-    step(f"  Low conf.   {len(flagged)}" + (f" ({', '.join(flagged)})" if flagged else ""))
-    step(f"  Cost        ${document.provenance.estimated_cost_usd:.3f}")
+    step(f"  Company     {analysis.display_name()}")
+    step(f"  Candidates  {len(analysis.candidates)} considered")
+    step(f"  Dimensions  {', '.join(analysis.dimensions_covered())}")
+    step("  Vignettes")
+    for v in analysis.vignettes:
+        step(f"    {v.number}. {v.archetype}  ({v.confidence}, {v.score:.0f}/100)")
+    if low:
+        step(f"  Low conf.   {', '.join(low)}")
+    step(f"  Cost        ${analysis.provenance.estimated_cost_usd:.3f}")
     step(f"  PDF         {result.pdf_path}")
     if result.json_path:
         step(f"  JSON        {result.json_path}")
     step(f"  Email       {result.email.summary()}")
-    for warning in document.provenance.ingest_warnings + document.provenance.truncations:
+    for warning in analysis.provenance.ingest_warnings + analysis.provenance.truncations:
         step(f"  Note        {warning}")
     return EXIT_OK
 

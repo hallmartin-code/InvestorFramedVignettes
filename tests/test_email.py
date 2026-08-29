@@ -9,9 +9,8 @@ from pathlib import Path
 import pytest
 
 import app.notifications.emailer as emailer
-from app.analysis.schemas import merge_reply
 from app.config import EmailSettings
-from app.models.document import Document, coerce_payload
+from app.models.analysis import Analysis
 from app.notifications.emailer import (
     build_html,
     build_subject,
@@ -19,17 +18,20 @@ from app.notifications.emailer import (
     parse_recipients,
     send_result_email,
 )
-from tests.conftest import default_reply
+from tests.conftest import FakeLLM
 
 
 @pytest.fixture
-def document() -> Document:
-    doc = Document.model_validate(coerce_payload(merge_reply(default_reply())))
-    doc.provenance.source_filename = "Testco_deck.pdf"
-    doc.provenance.source_page_count = 4
-    doc.provenance.model = "claude-opus-5"
-    doc.provenance.estimated_cost_usd = 0.25
-    return doc
+def document(deck) -> Analysis:
+    """A full analysis from the fake model - the same shape the emailer ships."""
+    from app.analysis.analyzer import analyze
+
+    analysis = analyze(deck, FakeLLM())
+    analysis.provenance.source_filename = "Testco_deck.pdf"
+    analysis.provenance.source_page_count = 4
+    analysis.provenance.model = "claude-opus-5"
+    analysis.provenance.estimated_cost_usd = 0.25
+    return analysis
 
 
 @pytest.fixture
@@ -96,36 +98,41 @@ def test_recipient_parsing(raw, expected):
 # ----------------------------------------------------------------------
 # Message content
 # ----------------------------------------------------------------------
-def test_subject_names_the_company_and_stage(document: Document):
+def test_subject_names_the_company_and_the_frame_count(document: Analysis):
     subject = build_subject(document)
     assert "Testco" in subject
-    assert "Seed" in subject
+    assert str(len(document.vignettes)) in subject
 
 
-def test_body_carries_the_assessment_band(document: Document):
+def test_body_carries_every_vignette(document: Analysis):
     html = build_html(document, "disclaimer")
-    for item in document.key_risks.value:
-        assert item in html
-    assert "STRENGTHS" in html.upper()
-    assert "REQUEST FROM FOUNDER" in html.upper()
+    for vignette in document.vignettes:
+        assert vignette.archetype in html
+        assert vignette.key_question in html
+    assert "Investor Deal Archetypes" in html
 
 
-def test_body_reports_confidence_and_provenance(document: Document):
+def test_body_carries_the_key_questions_in_plain_text(document: Analysis):
     text = build_text(document, "disclaimer")
-    assert "Below 60% confidence" in text
+    for vignette in document.vignettes:
+        assert vignette.archetype.upper() in text
+        assert vignette.key_question in text
+
+
+def test_body_reports_provenance(document: Analysis):
+    text = build_text(document, "disclaimer")
     assert "Testco_deck.pdf" in text
     assert "claude-opus-5" in text
     assert "disclaimer" in text
 
 
-def test_body_says_not_stated_rather_than_inventing(document: Document):
-    """A field the deck never supplied must not be filled in by the email."""
+def test_body_reports_the_dimensions_covered(document: Analysis):
     text = build_text(document, "d")
-    assert "Not stated" in text
+    assert "Frames span" in text
 
 
-def test_html_escapes_content(document: Document):
-    document.key_risks.value = ["<script>alert(1)</script>"]
+def test_html_escapes_content(document: Analysis):
+    document.vignettes[0].key_question = "<script>alert(1)</script>"
     html = build_html(document, "d")
     assert "<script>alert(1)</script>" not in html
     assert "&lt;script&gt;" in html
@@ -246,8 +253,6 @@ def test_a_failed_email_does_not_fail_the_generation(sample_pdf, tmp_path, monke
     """The artefacts exist before the email is attempted; delivery cannot undo them."""
     import app.pipeline as pipeline
     import httpx
-
-    from tests.conftest import FakeLLM
 
     monkeypatch.setattr(httpx, "post", lambda *a, **k: FakeResponse(500, {"message": "down"}))
     result = pipeline.run(

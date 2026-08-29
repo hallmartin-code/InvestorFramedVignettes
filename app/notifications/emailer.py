@@ -1,4 +1,4 @@
-"""Email the finished one-pager via Resend.
+"""Email the finished vignette one-pager via Resend.
 
 One HTTP call to ``POST https://api.resend.com/emails`` with the PDF attached.
 No SDK: the request is a single well-understood POST, and owning it keeps the
@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import List, Optional, Sequence
 
 from app.config import EmailSettings
-from app.models.document import Document
+from app.models.analysis import Analysis
 from app.utils.logging import get_logger
 
 log = get_logger("email")
@@ -61,108 +61,112 @@ def parse_recipients(raw: str) -> List[str]:
 # ----------------------------------------------------------------------
 # Message body
 # ----------------------------------------------------------------------
-def _money(value: Optional[float]) -> str:
-    from app.output.pdf_generator import money
-
-    return money(value)
+CONFIDENCE_COLOUR = {"high": "#1F7A4D", "medium": "#B0771B", "low": "#9B2C2C"}
 
 
-def _summary_rows(document: Document) -> List[tuple]:
-    total = len(document.fields())
-    flagged = len(document.flagged_fields())
-    return [
-        ("Sector", (document.sector.value or "Not stated")),
-        ("Stage", (document.stage.value or "Not stated")),
-        ("Raise", _money(document.raise_amount_usd.value)),
-        ("Pre-money", _money(document.pre_money_valuation_usd.value)),
-        ("Committed", _money(document.amount_committed_usd.value)),
-        ("Fields populated", f"{document.known_count()} of {total}"),
-        ("Below 60% confidence", str(flagged)),
-    ]
+def build_subject(analysis: Analysis) -> str:
+    name = analysis.display_name()
+    count = len(analysis.vignettes)
+    return f"Deal archetypes: {name} ({count} investor frames)"
 
 
-def build_subject(document: Document) -> str:
-    name = document.display_name()
-    stage = (document.stage.value or "").strip()
-    return f"Deal summary: {name}" + (f" ({stage})" if stage else "")
+def _vignette_html(analysis: Analysis) -> str:
+    blocks: List[str] = []
+    for v in analysis.vignettes:
+        colour = CONFIDENCE_COLOUR.get(v.confidence, "#5C6673")
+        bullets = "".join(
+            f"<li style='margin:0 0 3px'>{html.escape(b.statement)}</li>"
+            for b in v.evidence
+        )
+        blocks.append(
+            f"<div style='margin:0 0 18px;padding:0 0 14px;"
+            f"border-bottom:1px solid #E3E8EE'>"
+            f"<p style='margin:0 0 5px;font:700 14px/1.3 Arial,sans-serif;color:#111820'>"
+            f"{v.number}. {html.escape(v.archetype)} "
+            f"<span style='font:600 10px/1 Arial,sans-serif;color:{colour}'>"
+            f"&#9679; {html.escape(v.confidence)}</span></p>"
+            f"<p style='margin:0 0 6px;font:italic 13px/1.5 Arial,sans-serif;color:#1F4E79'>"
+            f"{html.escape(v.investor_frame)}</p>"
+            f"<p style='margin:0 0 6px;font:13px/1.5 Arial,sans-serif;color:#111820'>"
+            f"{html.escape(v.why_it_fits)}</p>"
+            + (
+                f"<ul style='margin:0 0 6px;padding-left:18px;"
+                f"font:12px/1.45 Arial,sans-serif;color:#5C6673'>{bullets}</ul>"
+                if bullets
+                else ""
+            )
+            + f"<p style='margin:0 0 4px;font:13px/1.5 Arial,sans-serif;color:#111820'>"
+            f"{html.escape(v.investment_logic)}</p>"
+            f"<p style='margin:0;font:600 12px/1.45 Arial,sans-serif;color:#9B2C2C'>"
+            f"Key question: {html.escape(v.key_question)}</p>"
+            f"<p style='margin:4px 0 0;font:11px/1.4 Arial,sans-serif;color:#8A9099'>"
+            f"{html.escape(v.source_note())}</p>"
+            f"</div>"
+        )
+    return "".join(blocks)
 
 
-def _list_block(title: str, items: Sequence[str]) -> str:
-    if not items:
-        return ""
-    entries = "".join(f"<li style='margin:0 0 4px'>{html.escape(i)}</li>" for i in items)
-    return (
-        f"<p style='margin:18px 0 6px;font:600 11px/1.4 Arial,sans-serif;"
-        f"letter-spacing:.06em;color:#1F4E79'>{html.escape(title.upper())}</p>"
-        f"<ul style='margin:0;padding-left:18px;font:13px/1.5 Arial,sans-serif;color:#111820'>"
-        f"{entries}</ul>"
-    )
-
-
-def build_html(document: Document, disclaimer: str) -> str:
-    rows = "".join(
-        f"<tr>"
-        f"<td style='padding:5px 12px 5px 0;color:#5C6673;font:12px/1.4 Arial,sans-serif;"
-        f"white-space:nowrap'>{html.escape(label)}</td>"
-        f"<td style='padding:5px 0;color:#111820;font:600 13px/1.4 Arial,sans-serif'>"
-        f"{html.escape(value)}</td></tr>"
-        for label, value in _summary_rows(document)
-    )
-
-    tagline = (document.tagline.value or "").strip()
-    provenance = document.provenance
-    notes = list(provenance.ingest_warnings) + list(provenance.truncations)
+def build_html(analysis: Analysis, disclaimer: str) -> str:
+    provenance = analysis.provenance
+    description = analysis.description()
+    dimensions = ", ".join(analysis.dimensions_covered())
 
     return f"""<!doctype html>
 <html><body style="margin:0;padding:24px;background:#F6F8FA">
-<div style="max-width:640px;margin:0 auto;background:#fff;border:1px solid #C9D1DA;
+<div style="max-width:660px;margin:0 auto;background:#fff;border:1px solid #C9D1DA;
             border-radius:10px;padding:26px 28px">
   <h1 style="margin:0 0 2px;font:700 21px/1.25 Arial,sans-serif;color:#111820">
-    {html.escape(document.display_name())}</h1>
-  <p style="margin:0 0 18px;font:13px/1.45 Arial,sans-serif;color:#5C6673">
-    {html.escape(tagline) if tagline else "One-page investor deal summary"}</p>
+    {html.escape(analysis.display_name())}</h1>
+  <p style="margin:0 0 4px;font:600 13px/1.4 Arial,sans-serif;color:#1F4E79">
+    Investor Deal Archetypes</p>
+  <p style="margin:0 0 20px;font:13px/1.45 Arial,sans-serif;color:#5C6673">
+    {html.escape(description) if description else "One-page investor archetype summary"}</p>
 
-  <table style="border-collapse:collapse;width:100%">{rows}</table>
+  {_vignette_html(analysis)}
 
-  {_list_block("Strengths", document.key_strengths.value or [])}
-  {_list_block("Risks", document.key_risks.value or [])}
-  {_list_block("Request from founder", document.missing_information.value or [])}
-
-  <p style="margin:22px 0 0;padding-top:14px;border-top:1px solid #C9D1DA;
+  <p style="margin:18px 0 0;padding-top:14px;border-top:1px solid #C9D1DA;
             font:11px/1.5 Arial,sans-serif;color:#5C6673">
     The one-page summary is attached as a PDF.<br>
+    Frames span: {html.escape(dimensions) if dimensions else "n/a"}<br>
     Source: {html.escape(provenance.source_filename or "uploaded deck")}
     &middot; {provenance.source_page_count} slides
     &middot; {html.escape(provenance.model)}
     &middot; est. ${provenance.estimated_cost_usd:.3f}<br>
-    {("<br>".join(html.escape(n) for n in notes) + "<br>") if notes else ""}
+    {("<br>".join(html.escape(n) for n in
+       (provenance.ingest_warnings + provenance.truncations)) + "<br>")
+     if (provenance.ingest_warnings or provenance.truncations) else ""}
     {html.escape(disclaimer)}
   </p>
 </div>
 </body></html>"""
 
 
-def build_text(document: Document, disclaimer: str) -> str:
-    lines = [document.display_name(), "=" * len(document.display_name()), ""]
-    for label, value in _summary_rows(document):
-        lines.append(f"{label + ':':24}{value}")
+def build_text(analysis: Analysis, disclaimer: str) -> str:
+    name = analysis.display_name()
+    lines = [name, "=" * len(name), "Investor Deal Archetypes", ""]
+    if analysis.description():
+        lines += [analysis.description(), ""]
 
-    for title, items in (
-        ("Strengths", document.key_strengths.value or []),
-        ("Risks", document.key_risks.value or []),
-        ("Request from founder", document.missing_information.value or []),
-    ):
-        if items:
-            lines += ["", title.upper()] + [f"  - {i}" for i in items]
+    for v in analysis.vignettes:
+        lines.append(f"{v.number}. {v.archetype.upper()}  [{v.confidence} confidence]")
+        lines.append(f"   Frame:    {v.investor_frame}")
+        lines.append(f"   Fits:     {v.why_it_fits}")
+        for bullet in v.evidence:
+            lines.append(f"   - {bullet.statement}")
+        lines.append(f"   Logic:    {v.investment_logic}")
+        lines.append(f"   Question: {v.key_question}")
+        if v.source_note():
+            lines.append(f"   {v.source_note()}")
+        lines.append("")
 
-    provenance = document.provenance
+    provenance = analysis.provenance
     lines += [
-        "",
         "The one-page summary is attached as a PDF.",
+        f"Frames span: {', '.join(analysis.dimensions_covered()) or 'n/a'}",
         f"Source: {provenance.source_filename} ({provenance.source_page_count} slides), "
         f"{provenance.model}, est. ${provenance.estimated_cost_usd:.3f}",
     ]
-    lines += list(provenance.ingest_warnings) + list(provenance.truncations)
+    lines += provenance.ingest_warnings + provenance.truncations
     lines += ["", disclaimer]
     return "\n".join(lines)
 
@@ -183,7 +187,7 @@ def _attachment(path: Path) -> Optional[dict]:
 
 
 def send_result_email(
-    document: Document,
+    analysis: Analysis,
     pdf_path: str | Path,
     to: str = "",
     config: Optional[EmailSettings] = None,
@@ -222,9 +226,9 @@ def send_result_email(
     payload = {
         "from": config.from_addr,
         "to": recipients,
-        "subject": build_subject(document),
-        "html": build_html(document, disclaimer),
-        "text": build_text(document, disclaimer),
+        "subject": build_subject(analysis),
+        "html": build_html(analysis, disclaimer),
+        "text": build_text(analysis, disclaimer),
     }
     if attachments:
         payload["attachments"] = attachments
@@ -260,7 +264,7 @@ def send_result_email(
     except Exception:  # pragma: no cover - non-JSON success body
         pass
 
-    log.info("emailed %s to %s", document.display_name(), ", ".join(recipients))
+    log.info("emailed %s to %s", analysis.display_name(), ", ".join(recipients))
     return EmailOutcome(sent=True, to=recipients, message_id=message_id)
 
 

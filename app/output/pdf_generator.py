@@ -1,27 +1,27 @@
-"""Render a :class:`Document` as the one-page investor summary.
+"""Render an :class:`Analysis` as the one-page investor archetype summary.
 
-The page is a fixed grid: identity header, deal strip, two body columns, a
-three-column assessment band and a footer - exactly the regions declared in
-``document_structure.py``.
+The page is a header, five numbered vignette cards, and a footer. Each card
+carries the six parts of a vignette with small-caps labels down the left, so a
+reader can scan one part across all five frames without reading the prose.
 
-Fitting works by measuring, not by hoping. Every region can report the height
-it would consume before it draws, so :func:`generate_pdf` measures the whole
-page at the preferred scale, and only if it overflows does it step down through
-a bounded ladder of scales. Body text never drops below 7.5pt; if the content
-still does not fit at the floor, the *content* is trimmed rather than the type,
-and the trim is recorded. A two-page result is impossible by construction.
+Fitting works by measuring, not by hoping. Every region reports the height it
+would consume before it draws, so :func:`generate_pdf` measures the whole page
+at the preferred scale and only steps down a bounded ladder if it overflows.
+Body text never drops below 7.5pt; if the floor is reached, generated *copy* is
+shortened - never the type - and every trim is recorded in the provenance. A
+two-page result is impossible by construction.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import List, Optional, Tuple
 
 from reportlab.lib.colors import HexColor
 from reportlab.pdfgen.canvas import Canvas
 
-from app.models.document import Document, Field, TeamMember, TractionMetric
+from app.models.analysis import Analysis, Vignette
 from app.output import layout as L
 from app.output.layout import Theme
 from app.utils.logging import get_logger
@@ -29,27 +29,58 @@ from app.utils.logging import get_logger
 log = get_logger("pdf")
 
 PAGE_W, PAGE_H = 612.0, 792.0
-MARGIN_X = 36.0
-MARGIN_TOP = 34.0
+MARGIN_X = 42.0
+MARGIN_TOP = 38.0
 MARGIN_BOTTOM = 34.0
-GUTTER = 22.0
-
 CONTENT_W = PAGE_W - 2 * MARGIN_X
-LEFT_W = 297.0
-RIGHT_W = CONTENT_W - LEFT_W - GUTTER
-RIGHT_X = MARGIN_X + LEFT_W + GUTTER
 
-NOT_STATED = "Not stated"
+# The small-caps label column is measured, not guessed: "INVESTMENT LOGIC"
+# letter-spaced is far wider than "WHY IT FITS", and a fixed width silently
+# overruns into the body text.
+LABEL_W_MAX = 84.0
+GUTTER = 8.0
 
-# The fitting ladder: (type scale, spacing scale). Tried in order.
+# The fitting ladder: (type scale, spacing scale), tried in order.
 _LADDER: Tuple[Tuple[float, float], ...] = (
     (1.00, 1.00),
-    (0.97, 0.92),
-    (0.94, 0.84),
-    (0.90, 0.76),
-    (0.86, 0.68),
-    (0.82, 0.60),
+    (0.98, 0.92),
+    (0.96, 0.84),
+    (0.93, 0.76),
+    (0.90, 0.68),
+    (0.87, 0.60),
+    (0.84, 0.54),
 )
+
+SUBTITLE = "Investor Deal Archetypes"
+
+# Label, attribute, whether the part renders as bullets.
+PARTS: Tuple[Tuple[str, str, bool], ...] = (
+    ("Investor Frame", "investor_frame", False),
+    ("Why It Fits", "why_it_fits", False),
+    ("Deck Evidence", "evidence", True),
+    ("Investment Logic", "investment_logic", False),
+    ("Key Question", "key_question", False),
+)
+
+CONFIDENCE_COLOUR = {"high": "#1F7A4D", "medium": "#B0771B", "low": "#9B2C2C"}
+
+
+def _label_metrics(theme: Theme) -> Tuple[float, float]:
+    """Label point size and column width that fit every label without collision.
+
+    Shrinks the label type until the widest letter-spaced label fits the column
+    cap, then returns the width actually needed.
+    """
+    size = theme.label
+    while size > 4.6:
+        widest = max(
+            L.caps_width(label, theme.bold, size) for label, _, _ in PARTS
+        )
+        if widest <= LABEL_W_MAX - 4.0:
+            return size, widest + 4.0
+        size -= 0.2
+    widest = max(L.caps_width(label, theme.bold, size) for label, _, _ in PARTS)
+    return size, min(widest + 4.0, LABEL_W_MAX)
 
 
 class LayoutOverflowError(RuntimeError):
@@ -57,598 +88,281 @@ class LayoutOverflowError(RuntimeError):
 
 
 # ----------------------------------------------------------------------
-# Value formatting
+# Region renderers. canvas=None measures without drawing.
 # ----------------------------------------------------------------------
-def money(value: Optional[float]) -> str:
-    if value is None:
-        return NOT_STATED
-    amount = float(value)
-    for scale, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
-        if abs(amount) >= scale:
-            trimmed = amount / scale
-            text = f"{trimmed:.1f}".rstrip("0").rstrip(".")
-            return f"${text}{suffix}"
-    return f"${amount:,.0f}"
-
-
-def text_of(field: Field, fallback: str = NOT_STATED) -> str:
-    return (field.value or "").strip() if field.known else fallback
-
-
-def _muted_if_absent(field: Field, theme: Theme) -> str:
-    return theme.ink if field.known else theme.muted
-
-
-# ----------------------------------------------------------------------
-# Region renderers
-#
-# Each takes (canvas, document, theme, x, y, width) and returns the height it
-# consumed. Passing canvas=None measures without drawing.
-# ----------------------------------------------------------------------
-def _prose_section(
-    canvas: Optional[Canvas],
-    label: str,
-    field: Field,
-    theme: Theme,
-    x: float,
-    y: float,
-    width: float,
-) -> float:
-    body = text_of(field)
-    colour = _muted_if_absent(field, theme)
-
+def _header(canvas: Optional[Canvas], analysis: Analysis, theme: Theme, y: float) -> float:
     used = 0.0
     if canvas is not None:
-        used += L.section_label(canvas, label, x, y, width, theme)
-    else:
-        used += theme.section_label + 6.0
-
-    if canvas is not None:
-        used += L.draw_text(
-            canvas, body, x, y - used, width, theme.regular, theme.body, theme.leading, colour
+        L.draw_line_of(
+            canvas, analysis.display_name(), MARGIN_X, y - theme.company,
+            theme.bold, theme.company, theme.ink,
         )
-    else:
-        used += L.text_height(body, theme.regular, theme.body, width, theme.leading)
-    return used + theme.section_gap
-
-
-def _bullet_section(
-    canvas: Optional[Canvas],
-    label: str,
-    items: Sequence[str],
-    theme: Theme,
-    x: float,
-    y: float,
-    width: float,
-    empty_text: str = NOT_STATED,
-) -> float:
-    used = 0.0
-    if canvas is not None:
-        used += L.section_label(canvas, label, x, y, width, theme)
-    else:
-        used += theme.section_label + 6.0
-
-    if not items:
-        if canvas is not None:
-            used += L.draw_text(
-                canvas,
-                empty_text,
-                x,
-                y - used,
-                width,
-                theme.regular,
-                theme.listing,
-                theme.leading,
-                theme.muted,
-            )
-        else:
-            used += theme.listing * theme.leading
-        return used + theme.section_gap
-
-    indent = 7.0
-    for item in items:
-        if canvas is not None:
-            L.draw_line_of(
-                canvas, "•", x, y - used - theme.listing, theme.regular, theme.listing, theme.accent
-            )
-            height = L.draw_text(
-                canvas,
-                item,
-                x + indent,
-                y - used,
-                width - indent,
-                theme.regular,
-                theme.listing,
-                theme.leading,
-                theme.ink,
-            )
-        else:
-            height = L.text_height(item, theme.regular, theme.listing, width - indent, theme.leading)
-        used += height + theme.para_gap * 0.5
-    return used + theme.section_gap
-
-
-def _identity(
-    canvas: Optional[Canvas], doc: Document, theme: Theme, y: float
-) -> float:
-    """Company name, stage badge, and the tagline / website / sector line."""
-    name = doc.display_name()
-    stage = text_of(doc.stage, "")
+    used += theme.company + 3.0
 
     if canvas is not None:
-        L.draw_line_of(canvas, name, MARGIN_X, y - theme.company, theme.bold, theme.company, theme.ink)
-        if stage:
-            badge_font = theme.section_label
-            text_w = L.pdfmetrics.stringWidth(stage.upper(), theme.bold, badge_font)
-            pad = 5.0
-            box_w = text_w + pad * 2
-            box_h = badge_font + 6.0
-            box_x = PAGE_W - MARGIN_X - box_w
-            box_y = y - theme.company + 1.0
-            canvas.setFillColor(HexColor(theme.accent))
-            canvas.rect(box_x, box_y, box_w, box_h, stroke=0, fill=1)
-            canvas.setFont(theme.bold, badge_font)
-            canvas.setFillColor(HexColor("#FFFFFF"))
-            canvas.drawString(box_x + pad, box_y + 4.0, stage.upper())
+        L.draw_line_of(
+            canvas, SUBTITLE, MARGIN_X, y - used - theme.subtitle,
+            theme.regular, theme.subtitle, theme.accent,
+        )
+    used += theme.subtitle + 4.0
 
-    used = theme.company + 4.0
-
-    parts = [
-        text_of(doc.tagline, ""),
-        text_of(doc.website, ""),
-        text_of(doc.sector, ""),
-    ]
-    subtitle = "   ·   ".join(p for p in parts if p)
-    if subtitle:
+    description = analysis.description()
+    if description:
         if canvas is not None:
             used += L.draw_text(
-                canvas,
-                subtitle,
-                MARGIN_X,
-                y - used,
-                CONTENT_W,
-                theme.regular,
-                theme.tagline,
-                theme.leading,
-                theme.muted,
+                canvas, description, MARGIN_X, y - used, CONTENT_W,
+                theme.regular, theme.description, theme.leading, theme.muted,
             )
         else:
-            used += L.text_height(subtitle, theme.regular, theme.tagline, CONTENT_W, theme.leading)
+            used += L.text_height(
+                description, theme.regular, theme.description, CONTENT_W, theme.leading
+            )
 
     used += 6.0
     if canvas is not None:
-        L.draw_rule(canvas, MARGIN_X, y - used, CONTENT_W, theme.rule, 0.7)
-    return used + 4.0
+        L.draw_rule(canvas, MARGIN_X, y - used, CONTENT_W, theme.rule, 0.8)
+    return used + theme.card_gap
 
 
-def _deal_strip(canvas: Optional[Canvas], doc: Document, theme: Theme, y: float) -> float:
-    cells: List[Tuple[str, str, Field]] = [
-        ("RAISE", money(doc.raise_amount_usd.value), doc.raise_amount_usd),
-        ("PRE-MONEY", money(doc.pre_money_valuation_usd.value), doc.pre_money_valuation_usd),
-        ("INSTRUMENT", text_of(doc.instrument), doc.instrument),
-        ("COMMITTED", money(doc.amount_committed_usd.value), doc.amount_committed_usd),
-        ("CLOSE", text_of(doc.close_date), doc.close_date),
-    ]
-    cell_w = CONTENT_W / len(cells)
-    inner_w = cell_w - 8.0
-
-    label_h = theme.metric_label + 4.0
-    tallest = 0.0
-    for _, value, field in cells:
-        # A short value prints large; a long one wraps at body size.
-        size = theme.metric_value if len(value) <= 12 else theme.body
-        tallest = max(tallest, L.text_height(value, theme.bold, size, inner_w, 1.12))
-
-    if canvas is not None:
-        for index, (label, value, field) in enumerate(cells):
-            x = MARGIN_X + index * cell_w
-            L.draw_line_of(
-                canvas, label, x, y - theme.metric_label, theme.bold, theme.metric_label, theme.muted
-            )
-            size = theme.metric_value if len(value) <= 12 else theme.body
-            colour = theme.ink if field.known else theme.muted
-            L.draw_text(
-                canvas, value, x, y - label_h, inner_w, theme.bold, size, 1.12, colour
-            )
-            if index:
-                canvas.setStrokeColor(HexColor(theme.rule))
-                canvas.setLineWidth(0.4)
-                canvas.line(x - 6.0, y - label_h - tallest, x - 6.0, y - 1.0)
-
-    used = label_h + tallest + 6.0
-    if canvas is not None:
-        L.draw_rule(canvas, MARGIN_X, y - used, CONTENT_W, theme.rule, 0.7)
-    return used + theme.section_gap
-
-
-def _traction(
-    canvas: Optional[Canvas], doc: Document, theme: Theme, x: float, y: float, width: float
-) -> float:
-    metrics: List[TractionMetric] = list(doc.traction_metrics.value or [])
-    used = 0.0
-    if canvas is not None:
-        used += L.section_label(canvas, "TRACTION", x, y, width, theme)
-    else:
-        used += theme.section_label + 6.0
-
-    if not metrics:
-        if canvas is not None:
-            used += L.draw_text(
-                canvas, NOT_STATED, x, y - used, width, theme.regular,
-                theme.listing, theme.leading, theme.muted,
-            )
-        else:
-            used += theme.listing * theme.leading
-        return used + theme.section_gap
-
-    col_w = (width - 10.0) / 2
-    row_top = used
-    for index in range(0, len(metrics), 2):
-        pair = metrics[index : index + 2]
-        row_h = 0.0
-        for offset, metric in enumerate(pair):
-            cell_x = x + offset * (col_w + 10.0)
-            value = (metric.value or "").strip() or NOT_STATED
-            caption_bits = [b for b in ((metric.label or "").strip(), (metric.period or "").strip()) if b]
-            caption = " · ".join(caption_bits)
-
-            if canvas is not None:
-                h = L.draw_text(
-                    canvas, value, cell_x, y - row_top, col_w,
-                    theme.regular, theme.listing, theme.leading, theme.ink,
-                )
-                if caption:
-                    h += L.draw_text(
-                        canvas, caption, cell_x, y - row_top - h, col_w,
-                        theme.regular, theme.metric_label, theme.leading, theme.muted,
-                    )
-            else:
-                h = L.text_height(value, theme.regular, theme.listing, col_w, theme.leading)
-                if caption:
-                    h += L.text_height(caption, theme.regular, theme.metric_label, col_w, theme.leading)
-            row_h = max(row_h, h)
-        row_top += row_h + theme.para_gap
-    return row_top + theme.section_gap
-
-
-def _market(
-    canvas: Optional[Canvas], doc: Document, theme: Theme, x: float, y: float, width: float
-) -> float:
-    used = 0.0
-    if canvas is not None:
-        used += L.section_label(canvas, "MARKET", x, y, width, theme)
-    else:
-        used += theme.section_label + 6.0
-
-    trio = (("TAM", doc.tam_usd), ("SAM", doc.sam_usd), ("SOM", doc.som_usd))
-    cell_w = width / 3
-    if canvas is not None:
-        for index, (label, field) in enumerate(trio):
-            cx = x + index * cell_w
-            L.draw_line_of(
-                canvas, label, cx, y - used - theme.metric_label, theme.bold,
-                theme.metric_label, theme.muted,
-            )
-            value = money(field.value)
-            L.draw_line_of(
-                canvas, value, cx, y - used - theme.metric_label - theme.metric_value - 2.0,
-                theme.bold, theme.metric_value if field.known else theme.body,
-                theme.ink if field.known else theme.muted,
-            )
-    used += theme.metric_label + theme.metric_value + 6.0
-
-    note = text_of(doc.market_note, "")
-    if note:
-        if canvas is not None:
-            used += L.draw_text(
-                canvas, note, x, y - used, width, theme.regular,
-                theme.listing, theme.leading, theme.muted,
-            )
-        else:
-            used += L.text_height(note, theme.regular, theme.listing, width, theme.leading)
-    return used + theme.section_gap
-
-
-def _team(
-    canvas: Optional[Canvas], doc: Document, theme: Theme, x: float, y: float, width: float
-) -> float:
-    members: List[TeamMember] = list(doc.team.value or [])
-    used = 0.0
-    if canvas is not None:
-        used += L.section_label(canvas, "TEAM", x, y, width, theme)
-    else:
-        used += theme.section_label + 6.0
-
-    if not members:
-        if canvas is not None:
-            used += L.draw_text(
-                canvas, NOT_STATED, x, y - used, width, theme.regular,
-                theme.listing, theme.leading, theme.muted,
-            )
-        else:
-            used += theme.listing * theme.leading
-        return used + theme.section_gap
-
-    for member in members:
-        head = " ".join(p for p in ((member.name or "").strip(), (member.role or "").strip()) if p)
-        background = (member.background or "").strip()
-        line = f"{head} — {background}" if background else head
-        if canvas is not None:
-            used += L.draw_text(
-                canvas, line, x, y - used, width, theme.regular,
-                theme.listing, theme.leading, theme.ink,
-            )
-        else:
-            used += L.text_height(line, theme.regular, theme.listing, width, theme.leading)
-        used += theme.para_gap * 0.5
-    return used + theme.section_gap
-
-
-def _competition(
-    canvas: Optional[Canvas], doc: Document, theme: Theme, x: float, y: float, width: float
-) -> float:
-    used = 0.0
-    if canvas is not None:
-        used += L.section_label(canvas, "COMPETITION", x, y, width, theme)
-    else:
-        used += theme.section_label + 6.0
-
-    names = " · ".join(doc.competitors.value or [])
-    if names:
-        if canvas is not None:
-            used += L.draw_text(
-                canvas, names, x, y - used, width, theme.regular,
-                theme.listing, theme.leading, theme.ink,
-            )
-        else:
-            used += L.text_height(names, theme.regular, theme.listing, width, theme.leading)
-        used += theme.para_gap
-
-    diff = text_of(doc.differentiation, "" if names else NOT_STATED)
-    if diff:
-        if canvas is not None:
-            used += L.draw_text(
-                canvas, diff, x, y - used, width, theme.regular,
-                theme.listing, theme.leading, theme.muted,
-            )
-        else:
-            used += L.text_height(diff, theme.regular, theme.listing, width, theme.leading)
-    return used + theme.section_gap
-
-
-def _assessment(
-    canvas: Optional[Canvas], doc: Document, theme: Theme, y: float
-) -> float:
-    """The three-column analysis band. Returns the height it consumes."""
-    columns = (
-        ("STRENGTHS", doc.key_strengths.value or []),
-        ("RISKS", doc.key_risks.value or []),
-        ("REQUEST FROM FOUNDER", doc.missing_information.value or []),
-    )
-    col_w = (CONTENT_W - 2 * 14.0) / 3
-
-    banner_h = theme.section_label + 8.0
-    if canvas is not None:
-        L.draw_rule(canvas, MARGIN_X, y, CONTENT_W, theme.rule, 0.7)
-        L.draw_line_of(
-            canvas,
-            "TEN CAPITAL ANALYSIS · AI-GENERATED",
-            MARGIN_X,
-            y - theme.section_label - 3.0,
-            theme.bold,
-            theme.section_label,
-            theme.accent,
+def _bullet_height(vignette: Vignette, theme: Theme, body_w: float) -> float:
+    total = 0.0
+    for bullet in vignette.evidence:
+        total += L.text_height(
+            f"• {bullet.statement}", theme.regular, theme.evidence, body_w, theme.leading
         )
+        total += theme.para_gap * 0.4
+    return total
 
-    tallest = 0.0
-    for index, (label, items) in enumerate(columns):
-        cx = MARGIN_X + index * (col_w + 14.0)
-        top = y - banner_h
-        used = 0.0
+
+def _vignette_card(
+    canvas: Optional[Canvas], vignette: Vignette, theme: Theme, y: float
+) -> float:
+    """One numbered card. Returns the height consumed."""
+    used = 0.0
+
+    # -- heading: number, rule, archetype, confidence dot
+    if canvas is not None:
+        number = str(vignette.number)
+        canvas.setFont(theme.bold, theme.archetype)
+        canvas.setFillColor(HexColor(theme.accent))
+        canvas.drawString(MARGIN_X, y - theme.archetype, number)
+        number_w = L.pdfmetrics.stringWidth(number, theme.bold, theme.archetype)
+
+        canvas.setFillColor(HexColor(theme.rule))
+        canvas.drawString(MARGIN_X + number_w + 5.0, y - theme.archetype, "|")
+        bar_w = L.pdfmetrics.stringWidth("|", theme.bold, theme.archetype)
+
+        L.draw_line_of(
+            canvas, L.spaced_caps(vignette.archetype),
+            MARGIN_X + number_w + bar_w + 10.0, y - theme.archetype,
+            theme.bold, theme.archetype, theme.ink,
+        )
+        # Confidence reads as a dot, not a word: it qualifies the frame, it is not a score.
+        radius = 2.4
+        canvas.setFillColor(
+            HexColor(CONFIDENCE_COLOUR.get(vignette.confidence, theme.muted))
+        )
+        canvas.circle(
+            PAGE_W - MARGIN_X - radius, y - theme.archetype + radius, radius, stroke=0, fill=1
+        )
+    used += theme.archetype + 5.0
+
+    # -- the five parts
+    label_size, label_w = _label_metrics(theme)
+    body_x = MARGIN_X + label_w + GUTTER
+    body_w = CONTENT_W - label_w - GUTTER
+    for label, attr, is_bullets in PARTS:
+        if is_bullets:
+            height = _bullet_height(vignette, theme, body_w)
+        else:
+            height = L.text_height(
+                getattr(vignette, attr, "") or "",
+                theme.regular, theme.body, body_w, theme.leading,
+            )
+        if height <= 0:
+            continue
+
         if canvas is not None:
             L.draw_line_of(
-                canvas, label, cx, top - theme.metric_label, theme.bold,
-                theme.metric_label, theme.muted,
+                canvas, L.spaced_caps(label), MARGIN_X, y - used - label_size,
+                theme.bold, label_size, theme.muted,
             )
-        used += theme.metric_label + 4.0
 
-        if not items:
+        if is_bullets:
+            cursor = used
+            for bullet in vignette.evidence:
+                text = f"• {bullet.statement}"
+                if canvas is not None:
+                    cursor += L.draw_text(
+                        canvas, text, body_x, y - cursor, body_w,
+                        theme.regular, theme.evidence, theme.leading, theme.ink,
+                    )
+                else:
+                    cursor += L.text_height(
+                        text, theme.regular, theme.evidence, body_w, theme.leading
+                    )
+                cursor += theme.para_gap * 0.4
+            used = cursor
+        else:
             if canvas is not None:
                 used += L.draw_text(
-                    canvas, NOT_STATED, cx, top - used, col_w, theme.regular,
-                    theme.listing, theme.leading, theme.muted,
+                    canvas, getattr(vignette, attr, "") or "", body_x, y - used, body_w,
+                    theme.regular, theme.body, theme.leading, theme.ink,
                 )
             else:
-                used += theme.listing * theme.leading
+                used += height
+        used += theme.para_gap
 
-        for item in items:
-            if canvas is not None:
-                L.draw_line_of(
-                    canvas, "•", cx, top - used - theme.listing,
-                    theme.regular, theme.listing, theme.accent,
-                )
-                h = L.draw_text(
-                    canvas, item, cx + 7.0, top - used, col_w - 7.0,
-                    theme.regular, theme.listing, theme.leading, theme.ink,
-                )
-            else:
-                h = L.text_height(item, theme.regular, theme.listing, col_w - 7.0, theme.leading)
-            used += h + theme.para_gap * 0.6
-        tallest = max(tallest, used)
+    # -- source citation, right-aligned
+    source = vignette.source_note()
+    if source:
+        if canvas is not None:
+            L.draw_right(
+                canvas, source, PAGE_W - MARGIN_X, y - used - theme.source,
+                theme.regular, theme.source, theme.muted,
+            )
+        used += theme.source + 2.0
 
-    return banner_h + tallest
+    used += theme.card_gap
+    if canvas is not None:
+        L.draw_rule(
+            canvas, MARGIN_X, y - used + theme.card_gap * 0.4, CONTENT_W, theme.rule, 0.4
+        )
+    return used
 
 
-def _footer(canvas: Optional[Canvas], doc: Document, theme: Theme) -> float:
+def _footer(canvas: Optional[Canvas], analysis: Analysis, theme: Theme) -> float:
+    provenance = analysis.provenance
     generated = datetime.now(timezone.utc).strftime("%d %b %Y")
-    source = doc.provenance.source_filename or "source deck"
-    line = f"Generated by TEN Capital  ·  {source}  ·  {generated}  ·  Internal use only"
+    source = provenance.source_filename or "company pitch deck"
 
-    flagged = doc.flagged_fields()
+    line_one = (
+        f"Source: Company Pitch Deck  ·  {source}  ·  "
+        f"{provenance.source_page_count} slides"
+    )
+    line_two = (
+        "Analysis based solely on information supplied in the deck.  ·  "
+        f"Generated by TEN Capital  ·  {generated}  ·  Internal use only"
+    )
+    low = analysis.low_confidence()
     caveat = (
-        f"{len(flagged)} field(s) · below 60% confidence · verify before relying on it"
-        if flagged
+        f"{len(low)} vignette(s) rest on limited deck evidence - verify before relying on them"
+        if low
         else ""
     )
 
+    height = theme.footer * (3 if caveat else 2) + 14.0
     if canvas is not None:
-        L.draw_centred(canvas, line, PAGE_W / 2, MARGIN_BOTTOM + 8.0, theme.regular, theme.footer, theme.muted)
+        base = MARGIN_BOTTOM
         if caveat:
             L.draw_centred(
-                canvas, caveat, PAGE_W / 2, MARGIN_BOTTOM, theme.regular, theme.footer, theme.flag
+                canvas, caveat, PAGE_W / 2, base, theme.regular, theme.footer, theme.flag
             )
-    return theme.footer * 2 + 10.0
+            base += theme.footer + 3.0
+        L.draw_centred(
+            canvas, line_two, PAGE_W / 2, base, theme.regular, theme.footer, theme.muted
+        )
+        base += theme.footer + 3.0
+        L.draw_centred(
+            canvas, line_one, PAGE_W / 2, base, theme.regular, theme.footer, theme.muted
+        )
+        L.draw_rule(canvas, MARGIN_X, base + theme.footer + 5.0, CONTENT_W, theme.rule, 0.5)
+    return height
 
 
 # ----------------------------------------------------------------------
-# Page assembly
+# Fitting
 # ----------------------------------------------------------------------
-def _left_column(
-    canvas: Optional[Canvas], doc: Document, theme: Theme, y: float
-) -> float:
-    used = 0.0
-    used += _prose_section(canvas, "PROBLEM", doc.problem, theme, MARGIN_X, y - used, LEFT_W)
-    used += _prose_section(canvas, "SOLUTION", doc.solution, theme, MARGIN_X, y - used, LEFT_W)
-    used += _prose_section(
-        canvas, "BUSINESS MODEL", doc.business_model, theme, MARGIN_X, y - used, LEFT_W
-    )
-    used += _prose_section(
-        canvas, "GO-TO-MARKET", doc.go_to_market, theme, MARGIN_X, y - used, LEFT_W
-    )
-    used += _bullet_section(
-        canvas, "USE OF FUNDS", doc.use_of_funds.value or [], theme, MARGIN_X, y - used, LEFT_W
-    )
-    return used
-
-
-def _right_column(
-    canvas: Optional[Canvas], doc: Document, theme: Theme, y: float
-) -> float:
-    used = 0.0
-    used += _traction(canvas, doc, theme, RIGHT_X, y - used, RIGHT_W)
-    used += _market(canvas, doc, theme, RIGHT_X, y - used, RIGHT_W)
-    used += _team(canvas, doc, theme, RIGHT_X, y - used, RIGHT_W)
-    used += _competition(canvas, doc, theme, RIGHT_X, y - used, RIGHT_W)
-    return used
-
-
-def _measure(doc: Document, theme: Theme) -> Tuple[float, float]:
-    """Return (body_height_needed, available_height) at this theme."""
+def _measure(analysis: Analysis, theme: Theme) -> Tuple[float, float]:
     top = PAGE_H - MARGIN_TOP
-    header = _identity(None, doc, theme, top)
-    header += _deal_strip(None, doc, theme, top - header)
-
-    body_top = top - header
-    body = max(_left_column(None, doc, theme, body_top), _right_column(None, doc, theme, body_top))
-
-    assessment = _assessment(None, doc, theme, 0.0)
-    footer = _footer(None, doc, theme)
-
-    available = body_top - (MARGIN_BOTTOM + footer + assessment + 8.0)
+    header = _header(None, analysis, theme, top)
+    body = sum(_vignette_card(None, v, theme, 0.0) for v in analysis.vignettes)
+    footer = _footer(None, analysis, theme)
+    available = (top - header) - (MARGIN_BOTTOM + footer + 6.0)
     return body, available
 
 
-def _trim(doc: Document) -> bool:
-    """Drop the lowest-value content one step at a time. True if something went.
+def _trim(analysis: Analysis) -> Optional[str]:
+    """Shorten the least load-bearing copy by one step. Returns what was cut."""
+    # 1. A third evidence bullet is the most expendable line on the page.
+    for vignette in analysis.vignettes:
+        if len(vignette.evidence) > 2:
+            vignette.evidence = vignette.evidence[:2]
+            return "Trimmed a third evidence bullet to fit one page."
 
-    Order is deliberate: optional evidence detail goes before anything in the
-    assessment band, because the band is what a partner reads first.
-    """
-    metrics = list(doc.traction_metrics.value or [])
-    if len(metrics) > 4:
-        doc.traction_metrics.value = metrics[:4]
-        return True
+    # 2. Then over-long prose, each down to a floor near its stated minimum.
+    for attr, floor in (
+        ("why_it_fits", 30),
+        ("investment_logic", 20),
+        ("investor_frame", 18),
+        ("key_question", 14),
+    ):
+        for vignette in analysis.vignettes:
+            words = (getattr(vignette, attr, "") or "").split()
+            if len(words) > floor:
+                setattr(vignette, attr, " ".join(words[:floor]).rstrip(",;: ") + ".")
+                return f"Condensed {attr.replace('_', ' ')} to fit one page."
 
-    team = list(doc.team.value or [])
-    if len(team) > 3:
-        doc.team.value = team[:3]
-        return True
-
-    funds = list(doc.use_of_funds.value or [])
-    if len(funds) > 3:
-        doc.use_of_funds.value = funds[:3]
-        return True
-
-    if doc.market_note.known and len(doc.market_note.value.split()) > 22:
-        doc.market_note.value = " ".join(doc.market_note.value.split()[:22]) + "..."
-        return True
-
-    if doc.differentiation.known and len(doc.differentiation.value.split()) > 22:
-        doc.differentiation.value = " ".join(doc.differentiation.value.split()[:22]) + "..."
-        return True
-
-    for field in (doc.problem, doc.solution, doc.business_model, doc.go_to_market):
-        if field.known and len(field.value.split()) > 28:
-            field.value = " ".join(field.value.split()[:28]) + "..."
-            return True
-
-    if len(metrics) > 2:
-        doc.traction_metrics.value = metrics[:2]
-        return True
-
-    return False
+    # 3. Last resort: two bullets becomes one.
+    for vignette in analysis.vignettes:
+        if len(vignette.evidence) > 1:
+            vignette.evidence = vignette.evidence[:1]
+            return "Reduced evidence to a single bullet to fit one page."
+    return None
 
 
-def _fit(doc: Document) -> Tuple[Theme, List[str]]:
-    """Find the largest theme at which the content fits. Trim only at the floor."""
+def _fit(analysis: Analysis) -> Tuple[Theme, List[str]]:
     base = L.default_theme()
     notes: List[str] = []
 
-    for _ in range(12):  # bounded: each pass either fits or trims something
+    for _ in range(30):  # bounded: each pass either fits or trims something
         for scale, gap in _LADDER:
             theme = base.scaled(scale, gap)
-            needed, available = _measure(doc, theme)
+            needed, available = _measure(analysis, theme)
             if needed <= available:
                 if scale < 1.0:
                     notes.append(f"Type scaled to {scale:.0%} to fit one page.")
                 return theme, notes
-        if not _trim(doc):
+        cut = _trim(analysis)
+        if cut is None:
             break
-        notes.append("Lowest-priority content condensed to fit one page.")
+        notes.append(cut)
 
-    # Everything was tried. Use the smallest theme and report it honestly.
     theme = base.scaled(*_LADDER[-1])
-    needed, available = _measure(doc, theme)
+    needed, available = _measure(analysis, theme)
     raise LayoutOverflowError(
-        f"Content needs {needed:.0f}pt but only {available:.0f}pt is available at the "
-        "minimum readable type size. The deck produced more content than one page holds."
+        f"The five vignettes need {needed:.0f}pt but only {available:.0f}pt is available "
+        "at the minimum readable type size."
     )
 
 
-def generate_pdf(doc: Document, output_path: str | Path) -> Path:
+# ----------------------------------------------------------------------
+def generate_pdf(analysis: Analysis, output_path: str | Path) -> Path:
     """Render the one-pager. Returns the path written."""
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    theme, notes = _fit(doc)
+    if not analysis.vignettes:
+        raise LayoutOverflowError("There are no vignettes to render.")
+
+    theme, notes = _fit(analysis)
     for note in notes:
         log.info("%s", note)
-        if note not in doc.provenance.truncations:
-            doc.provenance.truncations.append(note)
+        if note not in analysis.provenance.truncations:
+            analysis.provenance.truncations.append(note)
 
     canvas = Canvas(str(path), pagesize=(PAGE_W, PAGE_H))
-    canvas.setTitle(f"{doc.display_name()} - Investor Deal Summary")
+    canvas.setTitle(f"{analysis.display_name()} - {SUBTITLE}")
     canvas.setAuthor("TEN Capital")
-    canvas.setSubject("One-page investor deal summary")
+    canvas.setSubject("Investor-framed deal archetype vignettes")
 
     top = PAGE_H - MARGIN_TOP
-    used = _identity(canvas, doc, theme, top)
-    used += _deal_strip(canvas, doc, theme, top - used)
-
-    body_top = top - used
-    _left_column(canvas, doc, theme, body_top)
-    _right_column(canvas, doc, theme, body_top)
-
-    footer_h = _footer(canvas, doc, theme)
-    assessment_h = _assessment(None, doc, theme, 0.0)
-
-    # The band is anchored above the footer so it lands in the same place on
-    # every company's page. The fitter has already reserved this height, so the
-    # body above it can never collide with it.
-    _assessment(canvas, doc, theme, MARGIN_BOTTOM + footer_h + assessment_h)
+    used = _header(canvas, analysis, theme, top)
+    for vignette in analysis.vignettes:
+        used += _vignette_card(canvas, vignette, theme, top - used)
+    _footer(canvas, analysis, theme)
 
     canvas.showPage()
     canvas.save()
-
     log.info("wrote %s", path)
     return path

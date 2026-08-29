@@ -105,17 +105,18 @@ class Theme:
     bold: str = "Helvetica-Bold"
 
     company: float = 20.0
-    tagline: float = 8.5
-    section_label: float = 6.6
-    metric_label: float = 6.0
-    metric_value: float = 12.0
+    subtitle: float = 10.5
+    description: float = 8.6
+    archetype: float = 10.5
+    label: float = 6.4
     body: float = 8.4
-    listing: float = 8.2
+    evidence: float = 8.2
+    source: float = 6.6
     footer: float = 6.8
 
     leading: float = 1.20
-    section_gap: float = 10.0
-    para_gap: float = 4.0
+    card_gap: float = 9.0
+    para_gap: float = 3.6
 
     ink: str = "#111820"
     muted: str = "#5C6673"
@@ -127,26 +128,28 @@ class Theme:
     def scaled(self, factor: float, gap_factor: float = 1.0) -> "Theme":
         """A copy with type scaled by ``factor`` and spacing by ``gap_factor``.
 
-        Body and list text are floored at 7.5pt: the document contract forbids
-        shrinking readable text to force a fit.
+        Body and evidence text are floored at 7.5pt: the document contract
+        forbids shrinking readable text to force a fit. When the floor is
+        reached the fitter shortens copy instead.
         """
         return replace(
             self,
             company=max(13.0, self.company * factor),
-            tagline=max(6.5, self.tagline * factor),
-            section_label=max(5.6, self.section_label * factor),
-            metric_label=max(5.2, self.metric_label * factor),
-            metric_value=max(8.5, self.metric_value * factor),
+            subtitle=max(8.0, self.subtitle * factor),
+            description=max(7.0, self.description * factor),
+            archetype=max(9.5, self.archetype * factor),
+            label=max(5.4, self.label * factor),
             body=max(7.5, self.body * factor),
-            listing=max(7.5, self.listing * factor),
+            evidence=max(7.5, self.evidence * factor),
+            source=max(5.6, self.source * factor),
             footer=max(5.8, self.footer * factor),
             leading=max(1.06, self.leading * gap_factor),
-            section_gap=max(4.0, self.section_gap * gap_factor),
-            para_gap=max(1.6, self.para_gap * gap_factor),
+            card_gap=max(3.5, self.card_gap * gap_factor),
+            para_gap=max(1.4, self.para_gap * gap_factor),
         )
 
     def at_floor(self) -> bool:
-        return self.body <= 7.5 and self.listing <= 7.5
+        return self.body <= 7.5 and self.evidence <= 7.5
 
 
 def default_theme() -> Theme:
@@ -261,22 +264,10 @@ def draw_band(
     canvas.rect(x, y, width, height, stroke=0, fill=1)
 
 
-def section_label(
-    canvas: Canvas, label: str, x: float, y: float, width: float, theme: Theme
-) -> float:
-    """A small-caps section heading with a hairline beneath. Returns height used."""
-    canvas.setFont(theme.bold, theme.section_label)
-    canvas.setFillColor(HexColor(theme.accent))
-    canvas.drawString(x, y - theme.section_label, _spaced(label))
-    rule_y = y - theme.section_label - 3.0
-    draw_rule(canvas, x, rule_y, width, theme.rule, 0.4)
-    return theme.section_label + 6.0
-
-
-def _spaced(label: str) -> str:
-    """Letter-spacing for small caps, done by insertion since ReportLab has no tracking."""
+def spaced_caps(label: str) -> str:
+    """Letter-spacing for small caps, by insertion - ReportLab has no tracking."""
     return " ".join(label.upper())
 
 
-def label_width(label: str, theme: Theme) -> float:
-    return pdfmetrics.stringWidth(_spaced(label), theme.bold, theme.section_label)
+def caps_width(label: str, font: str, size: float) -> float:
+    return pdfmetrics.stringWidth(spaced_caps(label), font, size)

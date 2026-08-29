@@ -1,25 +1,36 @@
-# Investor Deal Summary
+# Investor Deal Archetypes
 
-Turns a pitch deck into a one-page investor summary — as a CLI tool or a web
-service — using Claude for the analysis.
+Turns a pitch deck into a one-page PDF carrying **five investor-framed
+vignettes** that position the company in familiar deal archetypes — as a CLI
+tool or a web service, using Claude for the analysis.
 
-The document it produces is defined by a single contract in
+The document does not answer *what does this startup do?* It answers:
+
+> What familiar investment patterns does this opportunity resemble, and why
+> might those patterns matter?
+
+Each vignette gives an investor frame, why the company fits it, two or three
+deck facts with slide citations, the investment logic if the frame holds, and
+the question to validate before relying on it.
+
+The document is defined by a single contract in
 [`app/output/document_structure.py`](app/output/document_structure.py). That
-module generates the extraction schema Claude answers against, the layout the
-renderer draws, and the human-readable template in
-[`templates/DOCUMENT_STRUCTURE.md`](templates/DOCUMENT_STRUCTURE.md). Adding a
-field is one edit in one place.
+module generates the schemas Claude answers against, the layout the renderer
+draws, and the human-readable template in
+[`templates/DOCUMENT_STRUCTURE.md`](templates/DOCUMENT_STRUCTURE.md). Changing
+the document is one edit in one place.
 
 ## The rule the whole design serves
 
-**A slot the deck does not fill stays empty.** No benchmark, no sector average,
-no figure recalled from outside the deck. Absent values print `Not stated` in
-grey, carry `confidence: 0.0` and no slide citation, and the footer counts how
-many fields fell below 60% confidence. An empty field is a correct answer.
+**The vignettes are interpretation; the evidence under them is not.** Every
+figure, name, status and date must come from the deck. Where a frame rests on
+inference the language says so ("The deck suggests…", "If validated…"), and the
+vignette is marked low confidence — a red dot on the page and a footer caveat.
+A frankly hedged vignette is correct output; a confident one resting on invented
+detail is a failure of the whole document.
 
-Everything printed is traceable: each value records the slides it came from, a
-confidence score, and a note when a figure was derived or when two slides
-disagree.
+An archetype is never forced. If the deck cannot support five distinct frames,
+the analysis records that rather than inventing a fifth.
 
 ## Quick start
 
@@ -27,7 +38,7 @@ disagree.
 pip install -r requirements.txt
 cp .env.example .env          # then paste your key from console.anthropic.com
 
-python main.py deck.pdf                    # -> output/<Company>_onepager.pdf + .json
+python main.py deck.pdf                    # -> output/<Company>_vignettes.pdf + .json
 python main.py deck.pptx --output ./out
 python main.py --template                  # regenerate the structure template
 ```
@@ -66,8 +77,9 @@ else.
 
 TEN Capital's design: navy card, tri-colour brand rule, Sora / Inter / JetBrains
 Mono. Drag-and-drop upload, a live elapsed timer while Claude works, then a
-result panel with the field count, the low-confidence count, the cost, and the
-notification status — with the PDF and analysis JSON as downloads.
+result panel listing the five archetypes, the count resting on thin evidence,
+the cost, and the notification status — with the PDF and analysis JSON as
+downloads.
 
 Three facts on the page are rendered from server config rather than written into
 the markup: the accepted extensions, the upload ceiling, and the notification
@@ -78,9 +90,9 @@ stay in sync.
 ## Email notifications
 
 Every successful generation is emailed to `Info@tencapital.group` with the
-one-page PDF attached. The body carries the headline deal terms, how many
-fields were populated, how many fell below 60% confidence, and the three
-assessment lists (strengths, risks, requests from founder).
+one-page PDF attached. The body carries all five vignettes in full - frame, fit,
+evidence, logic and key question - so a partner can read the analysis without
+opening the attachment.
 
 Set `RESEND_API_KEY` to turn it on. Without it the app generates normally and
 simply does not email.
@@ -141,26 +153,58 @@ Two deployment notes:
 
 ## How it works
 
+Three passes, in this order for a reason: **facts are established before any
+framing is formed from them, and the framing is scored before any of it is
+written.** Collapsing this into one prompt is what produces confident prose
+resting on invented detail.
+
 ```
 deck.pdf / .pptx
    |
    |  ingestion/      PyMuPDF + pdfplumber, or python-pptx
-   v                  -> normalised Deck: slides, titles, bullets, tables, notes, metrics
+   v                  -> normalised Deck: slides, titles, bullets, tables, notes
 Deck
    |
-   |  analysis/       one schema-constrained call to Claude, with the source PDF
-   v                  attached so charts and image-only slides are read too
-Document              30 slots, each with value + confidence + source slides + note
+   |  A. facts        what the deck says - 20-40 evidence items, each with a
+   |                  slide number and a verbatim quote. The source PDF is
+   v                  attached here, so charts and image-only slides are read.
+CompanyProfile
    |
-   |  post-validation drops citations to slides that do not exist, demotes
-   |                  uncited values, enforces item caps and enum vocabularies
+   |  B. archetypes   8-12 candidate frames, each scored out of 100 on six
+   |                  components (evidence 30, relevance 20, distinctiveness 15,
+   v                  model fit 15, traction 10, insight 10)
+Candidates
+   |
+   |  selector/       deterministic Python: drops near-duplicates, then takes the
+   v                  best frame in each dimension before filling by score
+5 archetypes
+   |
+   |  C. vignettes    the five written up, to the word budgets in the contract
    v
-output/               one-page PDF + JSON with full provenance
+Analysis
    |
-   |  notifications/  Resend: the summary emailed with the PDF attached.
+   |  validation      citations to non-existent slides dropped, uncited frames
+   |                  demoted to low confidence, renamed archetypes restored,
+   v                  promotional language flagged
+output/               one-page PDF + JSON with facts, candidates and provenance
+   |
+   |  notifications/  Resend: the vignettes emailed with the PDF attached.
    v                  Non-fatal - a delivery failure is reported, not raised.
 Info@tencapital.group
 ```
+
+Only pass A attaches the PDF; B and C work from the extracted profile and the
+deck text, which keeps a run near the cost of a single deep pass (about $0.78 on
+a 30-slide deck) rather than tripling it.
+
+### Why the selector is Python, not a fourth prompt
+
+Two reasons. The same candidates always produce the same five, and *distinctness*
+is enforced mechanically rather than hoped for. Five frames that all restate the
+business model are five ways of saying one thing, so the selector takes the best
+candidate in each dimension first - market, business model, defensibility,
+growth, strategic - then fills remaining slots by score. Near-duplicates are
+caught by label overlap and by resting on the same slides.
 
 ### Ingestion
 
@@ -171,9 +215,9 @@ tables, chart categories and speaker notes. A deck with no text layer is
 
 ### Analysis
 
-One call to `claude-opus-5` with adaptive thinking, streamed, constrained by a
-JSON schema generated from the document contract. The system prompt is cached
-across runs.
+Three calls to `claude-opus-5` with adaptive thinking, streamed, each
+constrained by a schema generated from the document contract. System prompts are
+cached across runs.
 
 The API's schema grammar has three limits worth knowing, because the code is
 shaped around them and the reasons are easy to lose:
@@ -182,7 +226,7 @@ shaped around them and the reasons are easy to lose:
 |---|---|
 | No `minimum`/`maximum`, no `maxItems` | Ranges and caps live in descriptions, enforced in `coerce_payload` and `_post_validate` |
 | At most 16 union-typed parameters | Absence is `""`, not `null`; mapped back to `None` on arrival |
-| Bounded compiled grammar size | The reply is flat values plus **one** repeated evidence record, reassembled by `merge_reply` |
+| Bounded compiled grammar size | Each pass keeps a small, flat schema - which is also why the work is split into three |
 
 Decks over 4MB are uploaded via the Files API rather than base64-inlined —
 inlining a large deck can exhaust memory before the request is even sent.
@@ -190,13 +234,20 @@ Uploaded files are deleted after the call.
 
 ### Rendering
 
-ReportLab, drawing onto a fixed grid: identity header, five-cell deal strip, two
-body columns, a three-column assessment band, footer. Every region can measure
-itself before drawing, so the fitter *measures* rather than hopes: it walks a
-bounded ladder of type and spacing scales until the content fits, and only if it
-reaches the floor does it trim content — lowest-value first, and the trim is
-recorded in `provenance.truncations`. **Body text never goes below 7.5pt**, and a
-two-page result is impossible by construction.
+ReportLab, drawing a header, five numbered vignette cards and a footer. Each card
+puts the six parts behind small-caps labels in a left column, so a reader can
+scan one part across all five frames without reading the prose.
+
+Every region can measure itself before drawing, so the fitter *measures* rather
+than hopes: it walks a bounded ladder of type and spacing scales until the five
+fit, and only at the floor does it shorten copy — the spare third evidence bullet
+first, then over-long prose — recording each trim in `provenance.truncations`.
+**Body text never goes below 7.5pt**, and a two-page result is impossible by
+construction.
+
+The label column is measured from the widest label rather than fixed: INVESTMENT
+LOGIC letter-spaced is far wider than WHY IT FITS, and a hardcoded column
+silently overran it into the body text.
 
 Fonts resolve to Open Sans, then Arial, then DejaVu Sans, then Helvetica (which
 needs no font file, so a bare container still renders correctly).
@@ -205,12 +256,14 @@ needs no font file, so a bare container still renders correctly).
 
 ```
 output/
-  <Company>_onepager.pdf
-  <Company>_onepager.json
+  <Company>_vignettes.pdf
+  <Company>_vignettes.json
 ```
 
-The JSON carries every slot in its evidence envelope plus a provenance block
-(model, token counts, estimated cost, ingest warnings, truncations). Its exact
+The JSON carries the full audit trail, not just the printed page: the company
+fact model with its evidence quotes, **every candidate archetype considered with
+its six component scores** - so a reader can see what was rejected and why - the
+five written vignettes, the selector's notes, and a provenance block. Its exact
 shape is documented in `templates/DOCUMENT_STRUCTURE.md`.
 
 ## Configuration
@@ -233,14 +286,16 @@ shape is documented in `templates/DOCUMENT_STRUCTURE.md`.
 ## Tests
 
 ```bash
-python -m pytest          # 107 tests, no API calls
+python -m pytest          # 155 tests, no API calls
 ```
 
-Tests use a fake LLM returning canned replies in the real wire shape, so the
-suite is free and offline. They cover both ingestion formats and their failure
-modes, the grounding rules (absence, bad citations, item caps, out-of-vocabulary
-enums), the one-page guarantee under overlong content, the HTTP surface, and
-email delivery (content, attachments, and every failure mode).
+Tests use a fake LLM that serves a different canned reply per pass, keyed off the
+schema it is handed - which also asserts the three passes run in the right order
+with the right schemas. They cover both ingestion formats and their failure
+modes, the grounding rules (dropped citations, clamped scores, restored
+archetypes, flagged promotional language), selector coverage and de-duplication,
+the one-page guarantee under overlong content, the HTTP surface, email delivery,
+and that the committed tree can boot on its own.
 
 ## Limitations
 
@@ -251,9 +306,11 @@ email delivery (content, attachments, and every failure mode).
 - **Estimated cost is list-price arithmetic** from token counts, not billed cost.
 - **Email requires a verified Resend domain** to reach anything but the Resend
   account owner's address. This is a Resend account setting, not a code change.
-- **One analysis pass.** The assessment band (strengths, risks, requests) is
-  generated in the same call as the extraction it rests on. Splitting it into a
-  second pass would let the judgement be formed strictly after the facts, at
-  roughly double the input tokens.
+- **The five frames are only as good as the deck.** A thin deck yields thin
+  vignettes, hedged and marked low confidence. That is the intended behaviour,
+  but the document is a reading aid, not a substitute for diligence.
+- **Coverage is preferred over raw score.** A deck with two strong frames in one
+  dimension will see the weaker dropped in favour of covering another dimension,
+  even where it scored higher. The JSON records what was dropped and why.
 - The deck text sent in the prompt is capped at 120,000 characters; longer decks
   are truncated, and the truncation is recorded in the JSON.

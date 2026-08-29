@@ -1,176 +1,288 @@
-"""The API response schema, generated from the document structure contract.
+"""Response schemas for the three analysis passes.
 
-Nothing here is hand-maintained. Adding a field to
-``app/output/document_structure.py`` adds it to the schema Claude is
-constrained to, to the template, and to the output JSON, in one edit.
+The API's schema grammar imposes three limits that shape everything here, and
+each was found the hard way:
 
-Two properties of the API's schema grammar shape this file:
+* ``minimum``/``maximum`` and ``maxItems`` are rejected outright. Ranges and
+  caps therefore live in field descriptions and are enforced in Python.
+* At most **16 union-typed parameters** per schema. So nothing is nullable:
+  absence is an empty string or an empty list, normalised on arrival.
+* The compiled grammar has a size ceiling. Deeply repeated object shapes blow
+  it, so each pass keeps its schema flat and small - which is also why the work
+  is split across three passes rather than one.
 
-* Constraints it does not accept - ``minimum``/``maximum``, ``maxItems``, and
-  nullable enums - are stated in descriptions and enforced in code instead
-  (:func:`app.models.document.coerce_payload` and
-  :func:`app.analysis.analyzer._post_validate`).
-* Grammar size is bounded. Thirty slots each wrapped in a four-key evidence
-  envelope compiles to a grammar the API rejects outright, so the reply is
-  shaped as *flat values* plus **one** repeated evidence record. The envelope
-  is reassembled by :func:`merge_reply` on arrival, so the document contract
-  is unchanged.
+Splitting the passes is not only a grammar workaround: it enforces the order
+the brief requires. Facts are established before any framing is formed from
+them, and the framing is scored before any of it is written up.
 """
 
 from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from app.analysis.archetype_library import DIMENSIONS
+from app.models.analysis import CompanyProfile
 from app.output import document_structure as ds
 
-# Slots that are rendered chrome, not extracted content.
-CHROME = {"footer_line", "confidence_caveat"}
+ABSENT = 'Use "" (or []) if the deck does not supply this.'
 
-# Absence is an empty string, never null: the grammar permits at most 16
-# union-typed parameters, and 30 nullable slots would exceed that many times
-# over. coerce_payload maps "" back to None, so a blank slot stays blank.
-ABSENT = 'Empty string "" if the deck does not supply this.'
+_STR = {"type": "string"}
+_STR_LIST = {"type": "array", "items": {"type": "string"}}
+_INT_LIST = {"type": "array", "items": {"type": "integer"}}
 
-_VALUE_SCHEMA: Dict[str, Dict[str, Any]] = {
-    "text": {"type": "string"},
-    "prose": {"type": "string"},
-    "date_text": {"type": "string"},
-    "currency": {"type": "string"},
-    "number": {"type": "string"},
+# Fields on CompanyProfile that are lists of short strings.
+_PROFILE_LISTS = {
+    "market",
+    "traction",
+    "customers",
+    "unit_economics",
+    "regulatory",
+    "ip",
+    "competition",
+    "go_to_market",
+    "team",
+    "partnerships",
+    "fundraise",
+    "milestones",
+    "risks",
+    "exit_context",
+    "missing_information",
 }
 
 
-def _value_schema(field: ds.Field) -> Dict[str, Any]:
-    if field.kind == "enum":
-        return {"type": "string"}
+# ----------------------------------------------------------------------
+# Pass A - the company fact model
+# ----------------------------------------------------------------------
+def facts_schema() -> Dict[str, Any]:
+    properties: Dict[str, Any] = {}
+    for name in CompanyProfile.model_fields:
+        if name == "evidence":
+            continue
+        if name in _PROFILE_LISTS:
+            properties[name] = {**_STR_LIST, "description": f"Short factual strings. {ABSENT}"}
+        else:
+            properties[name] = {**_STR, "description": ABSENT}
 
-    if field.kind == "list_text":
-        return {"type": "array", "items": {"type": "string"}}
-
-    if field.kind == "list_object":
-        properties: Dict[str, Any] = {}
-        for key, _ in field.item_fields:
-            properties[key] = (
-                {"type": "integer"} if key == "source_slide" else {"type": "string"}
-            )
-        return {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": properties,
-                "required": [key for key, _ in field.item_fields],
-                "additionalProperties": False,
+    properties["evidence"] = {
+        "type": "array",
+        "description": (
+            "One record per non-trivial fact, 20-40 entries. Each must quote text "
+            "that genuinely appears on the cited slide."
+        ),
+        "items": {
+            "type": "object",
+            "properties": {
+                "claim": {**_STR, "description": "The fact in one short sentence."},
+                "source_slide": {"type": "integer", "description": "Slide number."},
+                "source_text": {
+                    **_STR,
+                    "description": "Verbatim quote from that slide, 4-25 words.",
+                },
+                "confidence": {**_STR, "description": "high, medium or low."},
             },
+            "required": ["claim", "source_slide", "source_text", "confidence"],
+            "additionalProperties": False,
+        },
+    }
+
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
+# ----------------------------------------------------------------------
+# Pass B - scored candidate archetypes
+# ----------------------------------------------------------------------
+def archetypes_schema() -> Dict[str, Any]:
+    scores = {
+        name: {
+            "type": "number",
+            "description": f"0 to {weight}. {meaning}",
         }
+        for name, weight, meaning in ds.SCORING
+    }
 
-    return _VALUE_SCHEMA.get(field.kind, {"type": "string"})
-
-
-def _describe(field: ds.Field) -> str:
-    """Everything the grammar cannot enforce, said in words instead."""
-    parts: List[str] = [field.placeholder.strip("[]").strip()]
-    if field.kind == "currency":
-        parts.append('Plain integer USD as a string - $2M is "2000000".')
-    if field.kind == "enum" and field.allowed_values:
-        parts.append("Exactly one of: " + ", ".join(field.allowed_values) + ".")
-    if field.max_words:
-        parts.append(f"Max {field.max_words} words.")
-    if field.max_items:
-        parts.append(f"Max {field.max_items} items.")
-    if field.item_fields:
-        parts.append("Each item: " + "; ".join(f"{k} = {v}" for k, v in field.item_fields))
-    if field.notes:
-        parts.append(field.notes)
-    parts.append(ABSENT)
-    return " ".join(p for p in parts if p)
-
-
-def _fields() -> List[ds.Field]:
-    return [f for f in ds.all_fields() if f.id not in CHROME]
-
-
-def document_schema() -> Dict[str, Any]:
-    """The extraction schema for ``output_config.format``."""
-    values: Dict[str, Any] = {}
-    for field in _fields():
-        values[field.id] = {**_value_schema(field), "description": _describe(field)}
-
-    evidence_item = {
+    candidate = {
         "type": "object",
         "properties": {
-            "field": {
-                "type": "string",
-                "description": "The slot name this record describes, spelled exactly.",
+            "archetype": {
+                **_STR,
+                "description": "Investor-recognisable label, 2-6 words.",
             },
-            "confidence": {
-                "type": "number",
-                "description": (
-                    "Between 0.0 and 1.0. >=0.85 stated plainly; 0.60-0.84 partial "
-                    "or implied; <0.60 inferred; 0.0 when absent from the deck."
-                ),
+            "dimension": {
+                **_STR,
+                "description": "Exactly one of: " + ", ".join(DIMENSIONS) + ".",
             },
-            "source_slides": {
-                "type": "array",
-                "items": {"type": "integer"},
-                "description": "Slide numbers this value was read from. Empty if absent.",
+            "rationale": {
+                **_STR,
+                "description": "One or two sentences naming the deck facts behind it.",
             },
-            "note": {
-                "type": "string",
-                "description": (
-                    "How a figure was derived, which slides disagree, or why confidence "
-                    'is low. Empty string "" when the value is stated plainly.'
-                ),
+            **scores,
+            "supporting_slides": {
+                **_INT_LIST,
+                "description": "Slide numbers carrying the evidence.",
             },
         },
-        "required": ["field", "confidence", "source_slides", "note"],
+        "required": ["archetype", "dimension", "rationale", "supporting_slides"]
+        + [name for name, _, _ in ds.SCORING],
         "additionalProperties": False,
     }
 
     return {
         "type": "object",
         "properties": {
-            "fields": {
-                "type": "object",
-                "description": "The extracted value for every slot.",
-                "properties": values,
-                "required": list(values),
-                "additionalProperties": False,
-            },
-            "evidence": {
+            "candidates": {
                 "type": "array",
+                "description": "8 to 12 scored candidates. Include weak ones, scored honestly.",
+                "items": candidate,
+            },
+            "coverage_note": {
+                **_STR,
                 "description": (
-                    "One record per slot, giving its confidence, the slides it came "
-                    "from, and any qualifying note. Include every slot you filled."
+                    "One sentence on which dimensions this deck can and cannot "
+                    "support with evidence."
                 ),
-                "items": evidence_item,
             },
         },
-        "required": ["fields", "evidence"],
+        "required": ["candidates", "coverage_note"],
         "additionalProperties": False,
     }
 
 
-def merge_reply(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Fold the flat reply back into one evidence envelope per slot."""
-    values = payload.get("fields") or {}
-    evidence = payload.get("evidence") or []
-
-    by_field: Dict[str, Dict[str, Any]] = {}
-    for record in evidence:
-        if isinstance(record, dict) and record.get("field"):
-            by_field[str(record["field"])] = record
-
-    merged: Dict[str, Any] = {}
-    for field in _fields():
-        record = by_field.get(field.id, {})
-        merged[field.id] = {
-            "value": values.get(field.id),
-            "confidence": record.get("confidence", 0.0),
-            "source_slides": record.get("source_slides", []),
-            "note": record.get("note", ""),
-        }
-    return merged
+# ----------------------------------------------------------------------
+# Pass C - the written vignettes
+# ----------------------------------------------------------------------
+def _budget(field_id: str) -> str:
+    lo, hi = ds.word_budget().get(field_id, (None, None))
+    if lo and hi:
+        return f" {lo}-{hi} words."
+    if hi:
+        return f" Max {hi} words."
+    return ""
 
 
-def extraction_field_ids() -> List[str]:
-    return [f.id for f in _fields()]
+def vignettes_schema() -> Dict[str, Any]:
+    fields = {f.id: f for f in ds.vignette_fields()}
+
+    vignette = {
+        "type": "object",
+        "properties": {
+            "archetype": {
+                **_STR,
+                "description": "The selected label, unchanged from the input.",
+            },
+            "investor_frame": {
+                **_STR,
+                "description": (
+                    "How an investor would mentally categorise the opportunity. Write "
+                    "the pattern, not the company." + _budget("investor_frame")
+                ),
+            },
+            "why_it_fits": {
+                **_STR,
+                "description": (
+                    "Why this company resembles the archetype, naming the mechanism "
+                    "the deck describes." + _budget("why_it_fits")
+                ),
+            },
+            "evidence": {
+                "type": "array",
+                "description": (
+                    "Two or three concrete deck facts, each with its slide numbers. "
+                    "Not interpretation, not a restatement of why_it_fits."
+                ),
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "statement": {
+                            **_STR,
+                            "description": "The fact, 8-18 words, with its figure where given.",
+                        },
+                        "slides": {**_INT_LIST, "description": "Slides the fact came from."},
+                    },
+                    "required": ["statement", "slides"],
+                    "additionalProperties": False,
+                },
+            },
+            "investment_logic": {
+                **_STR,
+                "description": (
+                    "What would make this archetype attractive if it holds. "
+                    "Conditional, not promissory." + _budget("investment_logic")
+                ),
+            },
+            "key_question": {
+                **_STR,
+                "description": (
+                    "The question to validate before relying on this thesis, targeting "
+                    "the weakest link in this frame." + _budget("key_question")
+                ),
+            },
+            "confidence": {
+                **_STR,
+                "description": (
+                    "high (several explicit quantified facts), medium (partly "
+                    "interpretation), or low (thinly evidenced)."
+                ),
+            },
+            "supporting_slides": {
+                **_INT_LIST,
+                "description": "Every slide the vignette draws on.",
+            },
+        },
+        "required": [
+            "archetype",
+            "investor_frame",
+            "why_it_fits",
+            "evidence",
+            "investment_logic",
+            "key_question",
+            "confidence",
+            "supporting_slides",
+        ],
+        "additionalProperties": False,
+    }
+
+    return {
+        "type": "object",
+        "properties": {
+            "vignettes": {
+                "type": "array",
+                "description": (
+                    f"Exactly {ds.VIGNETTE_COUNT} vignettes, in the order the "
+                    "archetypes were given."
+                ),
+                "items": vignette,
+            }
+        },
+        "required": ["vignettes"],
+        "additionalProperties": False,
+    }
+
+
+def schema_sizes() -> Dict[str, int]:
+    """Serialized size of each schema - the grammar ceiling is real."""
+    import json
+
+    return {
+        "facts": len(json.dumps(facts_schema())),
+        "archetypes": len(json.dumps(archetypes_schema())),
+        "vignettes": len(json.dumps(vignettes_schema())),
+    }
+
+
+def union_count(node: Any) -> int:
+    """Union-typed parameters in a schema. The API allows at most 16."""
+    count = 0
+    if isinstance(node, dict):
+        if isinstance(node.get("type"), list) or "anyOf" in node:
+            count += 1
+        for value in node.values():
+            count += union_count(value)
+    elif isinstance(node, list):
+        for value in node:
+            count += union_count(value)
+    return count

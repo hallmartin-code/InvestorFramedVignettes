@@ -1,4 +1,4 @@
-"""Rendering: one page, inside the margins, readable, and honest about blanks."""
+"""Rendering: five vignettes, one page, inside the margins, nothing clipped."""
 
 from __future__ import annotations
 
@@ -8,61 +8,74 @@ import pymupdf
 import pytest
 
 from app.analysis.analyzer import analyze
+from app.models.analysis import Analysis, CompanyProfile, EvidenceBullet, Provenance, Vignette
 from app.models.deck import Deck
-from app.models.document import Document, coerce_payload
 from app.output.layout import default_theme, wrap
 from app.output.pdf_generator import (
-    MARGIN_BOTTOM,
     MARGIN_X,
-    NOT_STATED,
     PAGE_H,
     PAGE_W,
+    PARTS,
+    SUBTITLE,
+    LayoutOverflowError,
+    _label_metrics,
     generate_pdf,
-    money,
 )
-from app.analysis.schemas import merge_reply
-from tests.conftest import FakeLLM, default_reply
+from tests.conftest import FakeLLM
 
 
-def _render(document: Document, tmp_path: Path, name: str = "out.pdf") -> Path:
-    return generate_pdf(document, tmp_path / name)
+def _vignette(number: int, archetype: str, words: int = 30, bullets: int = 3) -> Vignette:
+    filler = "the deck states a measured and specific thing here " * 6
+    return Vignette(
+        number=number,
+        archetype=archetype,
+        dimension="business_model",
+        investor_frame=" ".join(filler.split()[:20]),
+        why_it_fits=" ".join(filler.split()[:words]),
+        evidence=[
+            EvidenceBullet(statement=f"A concrete deck fact number {i} with a figure", slides=[i + 1])
+            for i in range(bullets)
+        ],
+        investment_logic=" ".join(filler.split()[:22]),
+        key_question=" ".join(filler.split()[:14]) + "?",
+        confidence="high",
+        supporting_slides=[1, 2, 3],
+        score=80.0,
+    )
 
 
-def _document(reply=None) -> Document:
-    return Document.model_validate(coerce_payload(merge_reply(reply or default_reply())))
+def _analysis(count: int = 5, **kwargs) -> Analysis:
+    analysis = Analysis(
+        profile=CompanyProfile(
+            company_name="Testco",
+            one_sentence_description="Cold chain telemetry for perishable freight.",
+        ),
+        vignettes=[
+            _vignette(i + 1, f"Archetype Number {i + 1}", **kwargs) for i in range(count)
+        ],
+    )
+    analysis.provenance = Provenance(
+        source_filename="Testco_deck.pdf", source_page_count=12, model="fake"
+    )
+    return analysis
 
 
 # ----------------------------------------------------------------------
-@pytest.mark.parametrize(
-    "value,expected",
-    [
-        (2_000_000, "$2M"),
-        (350_000, "$350K"),
-        (3_500_000_000, "$3.5B"),
-        (1_750_000_000, "$1.8B"),
-        (None, NOT_STATED),
-        (900, "$900"),
-    ],
-)
-def test_money_formatting(value, expected):
-    assert money(value) == expected
-
-
 def test_renders_exactly_one_page(tmp_path: Path):
-    path = _render(_document(), tmp_path)
+    path = generate_pdf(_analysis(), tmp_path / "out.pdf")
     with pymupdf.open(path) as pdf:
         assert pdf.page_count == 1
 
 
 def test_page_is_us_letter_portrait(tmp_path: Path):
-    path = _render(_document(), tmp_path)
+    path = generate_pdf(_analysis(), tmp_path / "out.pdf")
     with pymupdf.open(path) as pdf:
         rect = pdf[0].rect
         assert (round(rect.width), round(rect.height)) == (PAGE_W, PAGE_H)
 
 
 def test_nothing_is_drawn_outside_the_margins(tmp_path: Path):
-    path = _render(_document(), tmp_path)
+    path = generate_pdf(_analysis(), tmp_path / "out.pdf")
     with pymupdf.open(path) as pdf:
         for block in pdf[0].get_text("blocks"):
             x0, y0, x1, y1 = block[:4]
@@ -72,90 +85,124 @@ def test_nothing_is_drawn_outside_the_margins(tmp_path: Path):
             assert y0 >= 0
 
 
-def test_absent_fields_print_not_stated_rather_than_a_guess(tmp_path: Path):
-    """A deck that supplies almost nothing must yield a page that says so."""
-    document = _document({"fields": {"company_name": "Sparse Co"}, "evidence": []})
-    path = _render(document, tmp_path, "sparse.pdf")
+def test_all_five_archetypes_and_labels_appear(tmp_path: Path):
+    analysis = _analysis()
+    path = generate_pdf(analysis, tmp_path / "out.pdf")
+    with pymupdf.open(path) as pdf:
+        # Small caps are drawn letter-spaced, so compare with spaces stripped.
+        text = pdf[0].get_text().replace(" ", "").upper()
+    for vignette in analysis.vignettes:
+        assert vignette.archetype.replace(" ", "").upper() in text
+    for label, _, _ in PARTS:
+        assert label.replace(" ", "").upper() in text
+
+
+def test_header_and_footer_carry_the_contract_text(tmp_path: Path):
+    path = generate_pdf(_analysis(), tmp_path / "out.pdf")
     with pymupdf.open(path) as pdf:
         text = pdf[0].get_text()
-    assert "Sparse Co" in text
-    assert text.count(NOT_STATED) >= 5
+    assert "Testco" in text
+    assert SUBTITLE in text
+    assert "Source: Company Pitch Deck" in text
+    assert "Analysis based solely on information supplied" in text
 
 
-def test_the_analysis_band_is_labelled_as_generated(tmp_path: Path):
-    path = _render(_document(), tmp_path)
+def test_low_confidence_raises_a_footer_caveat(tmp_path: Path):
+    analysis = _analysis()
+    analysis.vignettes[0].confidence = "low"
+    path = generate_pdf(analysis, tmp_path / "out.pdf")
     with pymupdf.open(path) as pdf:
-        text = pdf[0].get_text().upper()
-    assert "AI-GENERATED" in text
-    assert "STRENGTHS" in text and "RISKS" in text
+        assert "rest on limited deck evidence" in pdf[0].get_text()
 
 
-def test_low_confidence_fields_raise_a_footer_caveat(tmp_path: Path, deck: Deck):
-    document = analyze(deck, FakeLLM())
-    path = _render(document, tmp_path, "caveat.pdf")
+def test_no_caveat_when_every_frame_is_well_evidenced(tmp_path: Path):
+    path = generate_pdf(_analysis(), tmp_path / "out.pdf")
     with pymupdf.open(path) as pdf:
-        text = pdf[0].get_text()
-    assert "below 60% confidence" in text
+        assert "rest on limited deck evidence" not in pdf[0].get_text()
 
 
-def test_no_caveat_when_everything_is_well_evidenced(tmp_path: Path):
-    reply = default_reply()
-    for record in reply["evidence"]:
-        record["confidence"] = 0.9
-    document = _document(reply)
-    path = _render(document, tmp_path, "clean.pdf")
+def test_slide_citations_are_printed(tmp_path: Path):
+    path = generate_pdf(_analysis(), tmp_path / "out.pdf")
     with pymupdf.open(path) as pdf:
-        assert "below 60% confidence" not in pdf[0].get_text()
+        assert "Source: Slides" in pdf[0].get_text()
+
+
+# ----------------------------------------------------------------------
+# The label column
+# ----------------------------------------------------------------------
+def test_the_label_column_fits_the_widest_label():
+    """A fixed column silently overran 'INVESTMENT LOGIC' into the body text."""
+    from app.output.layout import caps_width
+
+    theme = default_theme()
+    size, width = _label_metrics(theme)
+    for label, _, _ in PARTS:
+        assert caps_width(label, theme.bold, size) <= width
+
+
+def test_labels_never_overlap_the_body_column(tmp_path: Path):
+    """The regression: a fixed label column ran 'INVESTMENT LOGIC' into the prose.
+
+    Checked at span level - PyMuPDF groups a label and the body text beside it
+    into one *block*, because they share a line, so a block bbox proves nothing.
+    """
+    path = generate_pdf(_analysis(), tmp_path / "out.pdf")
+    theme = default_theme()
+    _, label_w = _label_metrics(theme)
+    body_x = MARGIN_X + label_w
+
+    wanted = {label.replace(" ", "").upper() for label, _, _ in PARTS}
+    found = 0
+    with pymupdf.open(path) as pdf:
+        for block in pdf[0].get_text("dict")["blocks"]:
+            for line in block.get("lines", []):
+                for span in line.get("spans", []):
+                    text = span["text"].replace(" ", "").upper()
+                    if text in wanted:
+                        found += 1
+                        assert span["bbox"][2] <= body_x + 1.0, span["text"]
+    assert found >= len(PARTS), f"only {found} label spans located"
 
 
 # ----------------------------------------------------------------------
 # The fitting policy
 # ----------------------------------------------------------------------
-def _overlong_reply():
-    reply = default_reply()
-    filler = ("The deck states a great deal about this topic in considerable detail. " * 12).strip()
-    for key in ("problem", "solution", "business_model", "go_to_market", "market_note",
-                "differentiation"):
-        reply["fields"][key] = filler
-    reply["fields"]["use_of_funds"] = [f"Workstream number {i} with a long description" for i in range(8)]
-    reply["fields"]["team"] = [
-        {"name": f"Person {i}", "role": "Senior Vice President of Something", "background": "Twenty years of relevant experience"}
-        for i in range(6)
-    ]
-    reply["fields"]["traction_metrics"] = [
-        {"label": f"Metric {i}", "value": "A considerably long traction statement with detail", "period": "2026", "source_slide": 2}
-        for i in range(8)
-    ]
-    reply["fields"]["key_strengths"] = ["A rather long strength statement that runs on" for _ in range(3)]
-    reply["fields"]["key_risks"] = ["A rather long risk statement that also runs on" for _ in range(3)]
-    reply["fields"]["missing_information"] = ["A rather long diligence request that runs on" for _ in range(3)]
-    return reply
-
-
 def test_overlong_content_still_fits_one_page(tmp_path: Path):
-    path = _render(_document(_overlong_reply()), tmp_path, "long.pdf")
+    analysis = _analysis(words=90, bullets=3)
+    path = generate_pdf(analysis, tmp_path / "long.pdf")
     with pymupdf.open(path) as pdf:
         assert pdf.page_count == 1
         for block in pdf[0].get_text("blocks"):
             assert block[3] <= PAGE_H - 2
 
 
-def test_body_text_never_shrinks_below_the_readable_floor(tmp_path: Path):
-    """Section 12 of the brief: do not shrink type to force a fit."""
-    document = _document(_overlong_reply())
-    _render(document, tmp_path, "floor.pdf")
-    theme = default_theme().scaled(0.5, 0.5)
+def test_body_text_never_shrinks_below_the_readable_floor():
+    """The contract forbids shrinking type to force a fit."""
+    theme = default_theme().scaled(0.4, 0.4)
     assert theme.body >= 7.5
-    assert theme.listing >= 7.5
+    assert theme.evidence >= 7.5
 
 
 def test_condensing_is_recorded_not_silent(tmp_path: Path):
-    document = _document(_overlong_reply())
-    _render(document, tmp_path, "recorded.pdf")
-    assert document.provenance.truncations, "a trim or rescale must be reported"
+    analysis = _analysis(words=110, bullets=3)
+    generate_pdf(analysis, tmp_path / "recorded.pdf")
+    assert analysis.provenance.truncations, "a trim or rescale must be reported"
 
 
-def test_wrapping_breaks_words_that_exceed_the_column(tmp_path: Path):
+def test_trimming_drops_the_third_bullet_before_touching_prose(tmp_path: Path):
+    analysis = _analysis(words=120, bullets=3)
+    generate_pdf(analysis, tmp_path / "trim.pdf")
+    trims = " ".join(analysis.provenance.truncations)
+    if "Condensed" in trims:
+        assert "evidence bullet" in trims, "prose was cut before the spare bullet"
+
+
+def test_an_empty_analysis_is_refused(tmp_path: Path):
+    with pytest.raises(LayoutOverflowError, match="no vignettes"):
+        generate_pdf(_analysis(count=0), tmp_path / "empty.pdf")
+
+
+def test_wrapping_breaks_words_that_exceed_the_column():
     theme = default_theme()
     lines = wrap("A" * 400, theme.regular, theme.body, 100)
     assert len(lines) > 1
@@ -163,6 +210,15 @@ def test_wrapping_breaks_words_that_exceed_the_column(tmp_path: Path):
 
 
 def test_pdf_carries_document_metadata(tmp_path: Path):
-    path = _render(_document(), tmp_path)
+    path = generate_pdf(_analysis(), tmp_path / "out.pdf")
     with pymupdf.open(path) as pdf:
         assert "Testco" in (pdf.metadata.get("title") or "")
+
+
+def test_a_full_pipeline_analysis_renders(deck: Deck, fake_llm: FakeLLM, tmp_path: Path):
+    """End to end with the fake model, so renderer and analyzer stay compatible."""
+    analysis = analyze(deck, fake_llm)
+    path = generate_pdf(analysis, tmp_path / "pipeline.pdf")
+    with pymupdf.open(path) as pdf:
+        assert pdf.page_count == 1
+        assert "Testco" in pdf[0].get_text()
