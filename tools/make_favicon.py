@@ -1,151 +1,115 @@
 #!/usr/bin/env python3
-"""Generate the favicon set from the TEN Capital mark.
-
-The mark is three arcs forming a broken ring - coral upper-left, amber right,
-teal bottom - each with rounded ends, with three filled dots inside. Geometry
-lives here rather than in a binary so the icon can be regenerated at any size
-and the brand colours stay tied to the same tokens the page uses.
+"""Generate the favicon set from the official TEN Capital mark.
 
     python tools/make_favicon.py
 
-Writes into web/static/: favicon.svg, favicon.png (and the 16/32/192/512
-PNG sizes), favicon.ico and apple-touch-icon.png.
+The source of truth is ``app/assets/ten_capital_mark.png`` - the supplied brand
+artwork. Everything in ``web/static/`` derives from it, so the mark lives in
+exactly one place and the tab icon cannot drift from the brand.
+
+An earlier version of this script *drew* the mark as vector geometry, because
+the artwork was not available at the time. The reconstruction was close but not
+right: its teal was #35BEBB against the official #4FC4D6, a difference of 59
+across the channels and obvious side by side. Deriving from the file removes
+that whole class of error.
+
+Two consequences of a raster source, both accepted deliberately:
+
+* ``favicon.svg`` wraps the artwork rather than describing it in paths. It is
+  therefore several KB rather than under one, and gains no crispness over the
+  192px PNG. It exists so the ``image/svg+xml`` link keeps working and so every
+  icon has the same shape - not because it is resolution-independent.
+* The source is 236px, so 16-192px are downscales (crisp) while 512px is an
+  upscale (slightly soft). Android uses 512 only for a splash screen, where
+  that is invisible; supply larger artwork if it ever matters.
 """
 
 from __future__ import annotations
 
-import math
+import base64
+from io import BytesIO
 from pathlib import Path
-from typing import List, Tuple
+from typing import Optional, Tuple
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
-STATIC = Path(__file__).resolve().parents[1] / "web" / "static"
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "app" / "assets" / "ten_capital_mark.png"
+STATIC = ROOT / "web" / "static"
 
-# Brand tokens, identical to the CSS custom properties in web/pages.py.
-CORAL = "#EE5A4E"
-AMBER = "#F3A22A"
-TEAL = "#35BEBB"
+# Sampled from the artwork itself, for anything that needs the brand values.
+CORAL = "#ED5644"
+AMBER = "#F1A31F"
+TEAL = "#4FC4D6"
 
-# Geometry on a 100x100 viewBox, centred at (50, 50).
-CENTRE = 50.0
-RING_RADIUS = 37.0
-RING_WIDTH = 11.0
-DOT_RADIUS = 9.5
-DOT_ORBIT = 16.5
-# Ring inner edge sits at 31.5 and the dots reach 26.0, so they read as three
-# separate marks inside the ring rather than fusing with it at small sizes.
+# The navy the iOS icon is composited onto; transparency there renders on black.
+IOS_BACKGROUND = "#0B1526"
 
-# Angles are degrees clockwise from 12 o'clock.
-# (start, end, colour) - each arc sweeps clockwise from start to end.
-ARCS: Tuple[Tuple[float, float, str], ...] = (
-    (255.0, 5.0, CORAL),  # left and over the top
-    (20.0, 130.0, AMBER),  # upper-right down the right side
-    (145.0, 245.0, TEAL),  # across the bottom
-)
+# Clear space around the mark, as a proportion of the icon. The artwork ships
+# with its own padding, which is trimmed first so this applies consistently.
+PADDING = 0.06
 
-# (angle, colour) for the three inner dots.
-DOTS: Tuple[Tuple[float, str], ...] = (
-    (320.0, CORAL),
-    (85.0, AMBER),
-    (205.0, TEAL),
-)
+PNG_SIZES: Tuple[int, ...] = (16, 32, 192, 512)
 
 
-def point(angle_deg: float, radius: float) -> Tuple[float, float]:
-    """Cartesian point for an angle measured clockwise from north."""
-    rad = math.radians(angle_deg)
-    return (CENTRE + radius * math.sin(rad), CENTRE - radius * math.cos(rad))
+def load_mark() -> Image.Image:
+    """The artwork, trimmed to its content and squared up."""
+    if not SOURCE.is_file():
+        raise SystemExit(
+            f"Brand artwork not found at {SOURCE}.\n"
+            "Place the TEN Capital circle mark there (transparent PNG) and re-run."
+        )
+    image = Image.open(SOURCE).convert("RGBA")
+
+    bbox = image.getbbox()
+    if bbox:
+        image = image.crop(bbox)
+
+    # Square the canvas so a non-square crop is centred rather than stretched.
+    side = max(image.size)
+    square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    square.alpha_composite(image, ((side - image.width) // 2, (side - image.height) // 2))
+    return square
 
 
-def sweep(start: float, end: float) -> float:
-    """Clockwise sweep in degrees, handling the wrap through 0."""
-    return (end - start) % 360.0
+def render(size: int, background: Optional[str] = None) -> Image.Image:
+    """The mark at ``size`` px, with consistent clear space."""
+    mark = load_mark()
+    inner = max(1, round(size * (1 - 2 * PADDING)))
+    resized = mark.resize((inner, inner), Image.LANCZOS)
+
+    canvas = Image.new("RGBA", (size, size), background or (0, 0, 0, 0))
+    offset = (size - inner) // 2
+    canvas.alpha_composite(resized, (offset, offset))
+    return canvas.convert("RGB") if background else canvas
 
 
-# ----------------------------------------------------------------------
-# SVG - the primary favicon: crisp at every size, and tiny.
-# ----------------------------------------------------------------------
 def build_svg() -> str:
-    paths: List[str] = []
-    for start, end, colour in ARCS:
-        x0, y0 = point(start, RING_RADIUS)
-        x1, y1 = point(end, RING_RADIUS)
-        large = 1 if sweep(start, end) > 180 else 0
-        paths.append(
-            f'  <path d="M {x0:.2f} {y0:.2f} '
-            f'A {RING_RADIUS:.0f} {RING_RADIUS:.0f} 0 {large} 1 {x1:.2f} {y1:.2f}" '
-            f'stroke="{colour}" stroke-width="{RING_WIDTH:.0f}" '
-            f'stroke-linecap="round" fill="none"/>'
-        )
-    for angle, colour in DOTS:
-        cx, cy = point(angle, DOT_ORBIT)
-        paths.append(
-            f'  <circle cx="{cx:.2f}" cy="{cy:.2f}" r="{DOT_RADIUS:.0f}" fill="{colour}"/>'
-        )
-    body = "\n".join(paths)
+    """An SVG wrapping the artwork, so every icon shares one shape."""
+    buffer = BytesIO()
+    load_mark().save(buffer, format="PNG", optimize=True)
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    pad = PADDING * 100
+    span = 100 - 2 * pad
     return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" '
+        '<svg xmlns="http://www.w3.org/2000/svg" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100" '
         'role="img" aria-label="TEN Capital Network">\n'
-        f"{body}\n"
+        f'  <image x="{pad:.0f}" y="{pad:.0f}" width="{span:.0f}" height="{span:.0f}" '
+        f'xlink:href="data:image/png;base64,{encoded}"/>\n'
         "</svg>\n"
     )
 
 
-# ----------------------------------------------------------------------
-# Raster - for the .ico and the Apple touch icon.
-# ----------------------------------------------------------------------
-def render(size: int, supersample: int = 8, background: str | None = None) -> Image.Image:
-    """Draw the mark at ``size`` px, supersampled then reduced for clean edges."""
-    scale = size * supersample / 100.0
-    canvas = size * supersample
-    mode = "RGB" if background else "RGBA"
-    image = Image.new(mode, (canvas, canvas), background or (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-
-    width = RING_WIDTH * scale
-    box = [
-        (CENTRE - RING_RADIUS) * scale,
-        (CENTRE - RING_RADIUS) * scale,
-        (CENTRE + RING_RADIUS) * scale,
-        (CENTRE + RING_RADIUS) * scale,
-    ]
-
-    for start, end, colour in ARCS:
-        # Pillow measures from 3 o'clock; our angles are from 12 o'clock.
-        draw.arc(box, start - 90, end - 90, fill=colour, width=int(round(width)))
-        # Pillow has no round line cap, so cap each end with a disc.
-        for angle in (start, end):
-            cx, cy = point(angle, RING_RADIUS)
-            r = width / 2
-            draw.ellipse(
-                [cx * scale - r, cy * scale - r, cx * scale + r, cy * scale + r], fill=colour
-            )
-
-    for angle, colour in DOTS:
-        cx, cy = point(angle, DOT_ORBIT)
-        r = DOT_RADIUS * scale
-        draw.ellipse(
-            [cx * scale - r, cy * scale - r, cx * scale + r, cy * scale + r], fill=colour
-        )
-
-    return image.resize((size, size), Image.LANCZOS)
-
-
-# PNG sizes worth shipping. 16 and 32 are what desktop browsers actually draw
-# in a tab; 192 and 512 are what Android uses for a home-screen shortcut.
-PNG_SIZES: Tuple[int, ...] = (16, 32, 192, 512)
-
-
 def main() -> None:
     STATIC.mkdir(parents=True, exist_ok=True)
-    written: List[Path] = []
+    written = []
 
     svg = STATIC / "favicon.svg"
     svg.write_text(build_svg(), encoding="utf-8")
     written.append(svg)
 
-    # Transparent PNGs: a tab strip may be light or dark, and the mark reads on
+    # Transparent PNGs: a tab strip may be light or dark and the mark reads on
     # both. Only the iOS icon gets a baked background.
     for size in PNG_SIZES:
         path = STATIC / f"favicon-{size}x{size}.png"
@@ -157,18 +121,16 @@ def main() -> None:
     render(32).save(plain, format="PNG", optimize=True)
     written.append(plain)
 
-    # Multi-resolution .ico for older browsers and pinned tabs.
     ico = STATIC / "favicon.ico"
     render(64).save(ico, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64)])
     written.append(ico)
 
-    # iOS home-screen icons are composited on black if left transparent.
     apple = STATIC / "apple-touch-icon.png"
-    render(180, background="#0B1526").save(apple, format="PNG", optimize=True)
+    render(180, background=IOS_BACKGROUND).save(apple, format="PNG", optimize=True)
     written.append(apple)
 
     for path in written:
-        print(f"wrote {path.relative_to(STATIC.parents[1])} ({path.stat().st_size:,} bytes)")
+        print(f"wrote {path.relative_to(ROOT)} ({path.stat().st_size:,} bytes)")
 
 
 if __name__ == "__main__":

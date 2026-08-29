@@ -133,3 +133,45 @@ def test_the_committed_tree_can_import_the_web_app(tmp_path):
     assert result.returncode == 0, (
         "the committed tree cannot import the web app:\n" + result.stderr[-2000:]
     )
+
+
+def _railway_rules() -> list[str]:
+    text = (ROOT / ".railwayignore").read_text(encoding="utf-8")
+    return [
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+
+def _ships(path: str, rules: list[str]) -> bool:
+    """Whether a repo-relative path survives the .railwayignore rules."""
+    excluded = any(rule == "*.png" and path.endswith(".png") for rule in rules)
+    reincluded = any(
+        rule.startswith("!") and path.startswith(rule[1:].rstrip("*/")) for rule in rules
+    )
+    return reincluded or not excluded
+
+
+def test_runtime_assets_survive_the_railway_upload(tracked):
+    """Assets the app reads at render time must reach the container.
+
+    `.railwayignore` excludes `*.png` for screenshots. The footer logo is a
+    .png the DOCX renderer loads at runtime, so without an explicit exemption
+    the deployed document silently loses its logo - and nothing else breaks,
+    which is what makes it hard to notice.
+    """
+    rules = _railway_rules()
+    runtime_assets = [
+        "app/assets/TEN_Capital_logo_footer.png",
+        "web/static/favicon.png",
+        "web/static/apple-touch-icon.png",
+    ]
+    for asset in runtime_assets:
+        assert asset in tracked, f"{asset} is not committed"
+        assert _ships(asset, rules), f"{asset} would be stripped from the Railway image"
+
+
+def test_generated_previews_are_still_excluded():
+    """The exemptions must not accidentally ship every screenshot."""
+    assert not _ships("output/preview.png", _railway_rules())

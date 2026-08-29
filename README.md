@@ -52,9 +52,16 @@ uvicorn web.server:app --reload --port 8000
 
 ### Branding assets
 
-The favicon is generated, not hand-drawn: `python tools/make_favicon.py` writes
-the whole set into `web/static/` from the geometry and brand tokens in that
-script — regenerate at any size without hunting for a source file.
+The favicon set is generated from the official mark:
+`python tools/make_favicon.py` derives everything in `web/static/` from
+`app/assets/ten_capital_mark.png`, so the artwork lives in one place and the
+tab icon cannot drift from the brand.
+
+An earlier version *drew* the mark from vector geometry, because the artwork
+was not to hand. It was close but wrong — its teal was `#35BEBB` against the
+official `#4FC4D6`, a difference of 59 across the channels and obvious side by
+side. A test now asserts the generated icons share the artwork's dominant
+colours, which the reconstruction would fail.
 
 | File | Used by |
 |---|---|
@@ -67,11 +74,18 @@ script — regenerate at any size without hunting for a source file.
 
 Tab icons are transparent so they read on light and dark browser chrome. Tests
 assert each PNG is the size its link tag claims, that nothing in the `<head>`
-404s, and that the mark's colours still match the page CSS.
+404s, and that the icons derive from the committed artwork.
 
-`.railwayignore` excludes `*.png`, so it carries an explicit `!web/static/**`
-exemption — without it the touch icon would be missing on Railway and nowhere
-else.
+Because the source is a 236px raster, `favicon.svg` wraps the artwork rather
+than describing it in paths: it exists so every icon has the same shape, not
+because it is resolution-independent. 16–192px are downscales; 512px is a mild
+upscale Android only uses for a splash screen.
+
+`.railwayignore` excludes `*.png` for screenshots, so it carries explicit
+`!web/static/**` and `!app/assets/**` exemptions. The second one matters at
+runtime: the DOCX footer loads its logo when the document renders, so without
+it the deployed memo silently loses its logo and nothing else breaks — the kind
+of failure that only shows up in production.
 
 ### The web UI
 

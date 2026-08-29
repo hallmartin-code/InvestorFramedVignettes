@@ -14,6 +14,9 @@ venv/
 /output/
 /tests/
 
-# Screenshots and previews, but never the icons the page links.
+# Screenshots and previews, but never assets the running app reads. The footer
+# logo is loaded at render time, so stripping it degrades the deployed document
+# and nothing else - a failure that only ever shows up in production.
 *.png
 !web/static/**
+!app/assets/**

@@ -238,12 +238,34 @@ def test_static_assets_survive_the_railway_ignore_rules():
     assert "!web/static/**" in rules
 
 
-def test_favicon_uses_the_page_brand_colours():
-    """The mark and the CSS must not drift apart."""
-    from web.pages import page_html
+def test_the_icons_are_derived_from_the_committed_brand_artwork():
+    """Every icon must come from the supplied mark, not a redrawing of it.
 
+    An earlier version drew the mark from geometry because the artwork was not
+    available; its teal was 59 off the official value. This asserts the icons
+    really do carry the artwork's colours.
+    """
+    from PIL import Image
+
+    source = Path("app/assets/ten_capital_mark.png")
+    assert source.is_file(), "the brand artwork must be committed"
+
+    def dominant(path, count=3):
+        with Image.open(path) as image:
+            pixels = [p for p in image.convert("RGBA").get_flattened_data() if p[3] > 200]
+        from collections import Counter
+
+        # Quantise slightly so resampling noise does not split a colour.
+        rounded = Counter((p[0] // 12, p[1] // 12, p[2] // 12) for p in pixels)
+        return {c for c, _ in rounded.most_common(count)}
+
+    assert dominant(source) & dominant("web/static/favicon-192x192.png"), (
+        "the generated icon does not share the artwork's dominant colours"
+    )
+
+
+def test_the_svg_favicon_carries_the_same_mark():
+    """The SVG wraps the artwork, so it cannot drift from the PNGs in shape."""
     svg = Path("web/static/favicon.svg").read_text(encoding="utf-8")
-    page = page_html()
-    for colour in ("#EE5A4E", "#F3A22A", "#35BEBB"):
-        assert colour in svg
-        assert colour in page
+    assert "data:image/png;base64," in svg
+    assert 'viewBox="0 0 100 100"' in svg
