@@ -8,9 +8,12 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
-output/
-tests/
-*.png
 
-# ...but the served icons must ship.
+# Leading slashes matter: bare "output/" or "tests/" would also match
+# app/output/ and any nested tests package, dropping real source from the image.
+/output/
+/tests/
+
+# Screenshots and previews, but never the icons the page links.
+*.png
 !web/static/**

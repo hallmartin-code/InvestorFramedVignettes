@@ -1,8 +1,11 @@
 __pycache__/
 *.py[cod]
+*.egg-info/
 .env
 .venv/
 venv/
 .pytest_cache/
-output/
-*.egg-info/
+
+# Generated artefacts. Leading slash matters: a bare "output/" also matches
+# app/output/, which is source, and silently drops it from every commit.
+/output/
