@@ -109,10 +109,11 @@ class LayoutSettings:
         default_factory=lambda: ["Open Sans", "Arial", "Helvetica", "DejaVu Sans"]
     )
 
-# Resend's shared sender, usable before a domain is verified. Deliverability is
-# limited and it can only reach the account owner's address, so production must
-# set RESEND_FROM to an address on a verified domain.
-DEFAULT_FROM = "TEN Capital <onboarding@resend.dev>"
+# Sends from the verified tencapital.group domain. Resend's shared sender
+# (onboarding@resend.dev) is deliberately not the default: it only reaches the
+# Resend account owner's own address and 403s on anything else, which looks
+# like a broken integration rather than a configuration gap.
+DEFAULT_FROM = "TEN Capital <reports@tencapital.group>"
 
 # Every generation is reported here unless REPORT_EMAIL_TO overrides it.
 DEFAULT_REPORT_TO = "Info@tencapital.group"
