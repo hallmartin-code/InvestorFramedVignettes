@@ -68,8 +68,12 @@ def test_every_package_has_a_committed_init(tracked):
 
 def test_runtime_data_files_are_committed(tracked):
     """Prompts, templates and served icons are code as far as the app cares."""
+    # Derived, not hardcoded: a renamed prompt must not quietly pass this test.
+    for prompt in (ROOT / "app" / "prompts").glob("*.txt"):
+        rel = prompt.relative_to(ROOT).as_posix()
+        assert rel in tracked, f"prompt not committed: {rel}"
+
     required = [
-        "app/prompts/extraction.txt",
         "templates/DOCUMENT_STRUCTURE.md",
         "web/static/favicon.svg",
         "web/static/favicon.ico",
