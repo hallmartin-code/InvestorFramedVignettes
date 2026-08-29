@@ -15,7 +15,7 @@ from pathlib import Path
 from app.analysis.llm_client import LLMError
 from app.config import SUPPORTED_SUFFIXES, Settings
 from app.ingestion.errors import IngestionError
-from app.output.pdf_generator import LayoutOverflowError
+from app.output.docx_generator import RenderError
 from app.pipeline import run
 from app.utils.logging import configure, step
 
@@ -123,8 +123,8 @@ def main(argv=None) -> int:
     except LLMError as exc:
         step(f"Analysis failed: {exc}")
         return EXIT_ANALYSIS_ERROR
-    except LayoutOverflowError as exc:
-        step(f"Could not fit the content on one page: {exc}")
+    except RenderError as exc:
+        step(f"Could not render the document: {exc}")
         return EXIT_RENDER_ERROR
 
     analysis = result.analysis
@@ -138,11 +138,11 @@ def main(argv=None) -> int:
     step(f"  Dimensions  {', '.join(analysis.dimensions_covered())}")
     step("  Vignettes")
     for v in analysis.vignettes:
-        step(f"    {v.number}. {v.archetype}  ({v.confidence}, {v.score:.0f}/100)")
+        step(f"    {v.number}. {v.title}  ({v.confidence}, {v.score:.0f}/100)")
     if low:
         step(f"  Low conf.   {', '.join(low)}")
     step(f"  Cost        ${analysis.provenance.estimated_cost_usd:.3f}")
-    step(f"  PDF         {result.pdf_path}")
+    step(f"  DOCX        {result.doc_path}")
     if result.json_path:
         step(f"  JSON        {result.json_path}")
     step(f"  Email       {result.email.summary()}")

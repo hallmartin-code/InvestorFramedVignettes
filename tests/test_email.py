@@ -107,16 +107,28 @@ def test_subject_names_the_company_and_the_frame_count(document: Analysis):
 def test_body_carries_every_vignette(document: Analysis):
     html = build_html(document, "disclaimer")
     for vignette in document.vignettes:
-        assert vignette.archetype in html
-        assert vignette.key_question in html
-    assert "Investor Deal Archetypes" in html
+        assert vignette.title in html
+        assert vignette.closing_ic_question in html
+        assert vignette.red_flag in html
+    assert "Investor-framed Vignettes" in html
 
 
-def test_body_carries_the_key_questions_in_plain_text(document: Analysis):
+def test_body_carries_all_eight_parts_in_plain_text(document: Analysis):
     text = build_text(document, "disclaimer")
     for vignette in document.vignettes:
-        assert vignette.archetype.upper() in text
-        assert vignette.key_question in text
+        assert vignette.title.upper() in text
+        assert vignette.investment_thesis in text
+        assert vignette.return_model in text
+        assert vignette.gating_milestone in text
+        assert vignette.red_flag in text
+        assert vignette.closing_ic_question in text
+
+
+def test_evidence_rows_reach_the_email(document: Analysis):
+    text = build_text(document, "d")
+    for row in document.vignettes[0].deck_cited_evidence:
+        assert row.element in text
+        assert row.evidence in text
 
 
 def test_body_reports_provenance(document: Analysis):
@@ -132,7 +144,7 @@ def test_body_reports_the_dimensions_covered(document: Analysis):
 
 
 def test_html_escapes_content(document: Analysis):
-    document.vignettes[0].key_question = "<script>alert(1)</script>"
+    document.vignettes[0].closing_ic_question = "<script>alert(1)</script>"
     html = build_html(document, "d")
     assert "<script>alert(1)</script>" not in html
     assert "&lt;script&gt;" in html
@@ -261,7 +273,7 @@ def test_a_failed_email_does_not_fail_the_generation(sample_pdf, tmp_path, monke
         client=FakeLLM(),
         email_settings=EmailSettings(api_key="re_test", default_to="Info@tencapital.group"),
     )
-    assert result.pdf_path.exists()
+    assert result.doc_path.exists()
     assert result.json_path.exists()
     assert result.email.sent is False
     assert "500" in result.email.error

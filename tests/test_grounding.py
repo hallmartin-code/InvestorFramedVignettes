@@ -108,8 +108,8 @@ def test_every_printed_citation_points_at_a_real_slide(deck: Deck, fake_llm: Fak
     for vignette in analysis.vignettes:
         for slide in vignette.supporting_slides:
             assert deck.slide(slide) is not None
-        for bullet in vignette.evidence:
-            for slide in bullet.slides:
+        for row in vignette.deck_cited_evidence:
+            for slide in row.slides:
                 assert deck.slide(slide) is not None
 
 
@@ -117,7 +117,7 @@ def test_a_vignette_with_no_citation_is_marked_low_confidence(deck: Deck):
     reply = vignettes_reply()
     for vignette in reply["vignettes"]:
         vignette["supporting_slides"] = []
-        vignette["evidence"] = []
+        vignette["deck_cited_evidence"] = []
         vignette["confidence"] = "high"
     analysis = analyze(deck, FakeLLM(vignettes=reply))
     # The candidate's own slides are the fallback; where it also has none, low.
@@ -205,15 +205,27 @@ def test_no_candidates_is_a_clear_error(deck: Deck):
 # ----------------------------------------------------------------------
 # The writer may not overrule the selector
 # ----------------------------------------------------------------------
-def test_a_renamed_archetype_is_restored(deck: Deck):
+def test_the_underlying_archetype_is_always_the_selected_one(deck: Deck):
+    """The writer names the frame evocatively; it may not swap the frame itself."""
     reply = vignettes_reply()
-    reply["vignettes"][0]["archetype"] = "Something The Selector Never Chose"
+    reply["vignettes"][0]["archetype_title"] = "A Vivid Title Of Its Own Choosing"
     analysis = analyze(deck, FakeLLM(vignettes=reply))
-    assert analysis.vignettes[0].archetype != "Something The Selector Never Chose"
-    assert analysis.vignettes[0].archetype == analysis.candidates[0].archetype or True
-    # More precisely: it matches one of the selected candidates.
+
     selected = {c.archetype for c in analysis.candidates if c.selected}
-    assert analysis.vignettes[0].archetype in selected
+    for vignette in analysis.vignettes:
+        assert vignette.archetype in selected
+    # The evocative title is what prints, and it survives.
+    assert analysis.vignettes[0].title == "A Vivid Title Of Its Own Choosing"
+
+
+def test_a_missing_title_falls_back_to_the_archetype(deck: Deck):
+    reply = vignettes_reply()
+    for vignette in reply["vignettes"]:
+        vignette["archetype_title"] = ""
+    analysis = analyze(deck, FakeLLM(vignettes=reply))
+    for vignette in analysis.vignettes:
+        assert vignette.title == vignette.archetype
+        assert vignette.title
 
 
 def test_a_missing_vignette_still_yields_a_card(deck: Deck):
@@ -221,12 +233,12 @@ def test_a_missing_vignette_still_yields_a_card(deck: Deck):
     reply["vignettes"] = reply["vignettes"][:2]
     analysis = analyze(deck, FakeLLM(vignettes=reply))
     assert len(analysis.vignettes) == ds.VIGNETTE_COUNT
-    assert analysis.vignettes[4].archetype  # the label survives even with no prose
+    assert analysis.vignettes[4].title  # the label survives even with no prose
 
 
 def test_promotional_language_is_flagged(deck: Deck):
     reply = vignettes_reply()
-    reply["vignettes"][0]["investor_frame"] = "A revolutionary and dominant position."
+    reply["vignettes"][0]["investment_thesis"] = "A revolutionary and dominant position."
     analysis = analyze(deck, FakeLLM(vignettes=reply))
     assert any("promotional" in note for note in analysis.validation_notes)
 
@@ -277,3 +289,27 @@ def test_the_profile_keeps_the_decks_silences(deck: Deck, fake_llm: FakeLLM):
     assert analysis.profile.ip == []
     assert analysis.profile.technology == ""
     assert "regulatory" in analysis.profile.for_prompt()["_absent_from_deck"]
+
+
+# ----------------------------------------------------------------------
+# The eight parts
+# ----------------------------------------------------------------------
+def test_every_vignette_has_all_eight_parts(deck: Deck, fake_llm: FakeLLM):
+    analysis = analyze(deck, fake_llm)
+    for vignette in analysis.vignettes:
+        assert vignette.title
+        assert vignette.epigraph
+        assert vignette.investment_thesis
+        assert vignette.deck_cited_evidence
+        assert vignette.return_model
+        assert vignette.gating_milestone
+        assert vignette.red_flag
+        assert vignette.closing_ic_question
+
+
+def test_the_evidence_table_rows_carry_element_and_evidence(deck: Deck, fake_llm: FakeLLM):
+    analysis = analyze(deck, fake_llm)
+    for vignette in analysis.vignettes:
+        for row in vignette.deck_cited_evidence:
+            assert row.element.strip()
+            assert row.evidence.strip()

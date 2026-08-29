@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from app.analysis.llm_client import LLMError
 from app.config import SUPPORTED_SUFFIXES, EmailSettings, Settings
 from app.ingestion.errors import IngestionError
-from app.output.pdf_generator import LayoutOverflowError
+from app.output.docx_generator import RenderError
 from app.pipeline import run, slug
 from app.utils.logging import configure, get_logger
 from web.pages import page_html
@@ -50,7 +50,7 @@ class Job:
     message: str = ""
     created_at: float = field(default_factory=time.time)
     workdir: Optional[Path] = None
-    pdf_path: Optional[Path] = None
+    doc_path: Optional[Path] = None
     json_path: Optional[Path] = None
     company: str = ""
     slots: str = ""
@@ -177,13 +177,17 @@ def job_status(job_id: str) -> JSONResponse:
     return JSONResponse(job.public())
 
 
-@app.get("/jobs/{job_id}/pdf")
-def job_pdf(job_id: str) -> FileResponse:
+@app.get("/jobs/{job_id}/docx")
+def job_docx(job_id: str) -> FileResponse:
     job = _require_done(job_id)
-    if job.pdf_path is None or not job.pdf_path.exists():
-        raise HTTPException(status_code=404, detail="The PDF is no longer available.")
+    if job.doc_path is None or not job.doc_path.exists():
+        raise HTTPException(status_code=404, detail="The document is no longer available.")
     return FileResponse(
-        job.pdf_path, media_type="application/pdf", filename=job.pdf_path.name
+        job.doc_path,
+        media_type=(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        ),
+        filename=job.doc_path.name,
     )
 
 
@@ -224,8 +228,8 @@ def _process(job: Job, deck_path: Path, settings: Settings) -> None:
     except LLMError as exc:
         _fail(job, f"Analysis failed: {exc}")
         return
-    except LayoutOverflowError as exc:
-        _fail(job, f"Could not fit the summary on one page: {exc}")
+    except RenderError as exc:
+        _fail(job, f"Could not render the document: {exc}")
         return
     except Exception as exc:  # noqa: BLE001 - a worker thread must never die silently
         log.exception("unexpected failure in job %s", job.id)
@@ -233,11 +237,11 @@ def _process(job: Job, deck_path: Path, settings: Settings) -> None:
         return
 
     analysis = result.analysis
-    job.pdf_path = result.pdf_path
+    job.doc_path = result.doc_path
     job.json_path = result.json_path
     job.company = analysis.display_name()
     job.slots = f"{len(analysis.vignettes)} vignettes"
-    job.archetypes = [v.archetype for v in analysis.vignettes]
+    job.archetypes = [v.title for v in analysis.vignettes]
     job.cost = analysis.provenance.estimated_cost_usd
     job.flagged = len(analysis.low_confidence())
     job.email = result.email.summary()

@@ -641,7 +641,7 @@ _TEMPLATE = """<!DOCTYPE html>
         row('Notification', s.email || 'not configured', emailTone) +
       '</dl>' +
       '<div class="links">' +
-        '<a class="primary" href="/jobs/' + encodeURIComponent(s.id) + '/pdf">Download PDF</a>' +
+        '<a class="primary" href="/jobs/' + encodeURIComponent(s.id) + '/docx">Download DOCX</a>' +
         '<a class="ghost" href="/jobs/' + encodeURIComponent(s.id) + '/json">Analysis JSON</a>' +
       '</div>' +
       '<button class="again" type="button" id="again">Analyse another deck</button>';

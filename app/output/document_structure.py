@@ -1,15 +1,24 @@
-"""The document structure contract for the one-page investor vignette summary.
+"""The document structure contract for the investor-framed vignettes document.
 
 This module is the single source of truth for *what the document contains* -
-its regions, the six parts of a vignette, word budgets and limits - independent
-of any particular company. The extraction schema, the PDF layout and the
-human-readable template in ``templates/DOCUMENT_STRUCTURE.md`` all derive from
-it, so a change here propagates rather than drifting.
+its regions, the eight parts of a vignette, word budgets and table shapes -
+independent of any particular company. The analysis schemas, the renderer and
+the human-readable template in ``templates/DOCUMENT_STRUCTURE.md`` all derive
+from it, so a change here propagates rather than drifting.
 
 Run ``python -m app.output.document_structure`` to regenerate that template.
 
-Nothing here describes a specific company. Placeholders are written in square
-brackets and describe what belongs in the slot.
+The format is modelled on a reference document supplied by TEN Capital
+(a five-vignette investor memo). Two things distinguish it from a plain
+summary, and both are load-bearing:
+
+* Each vignette is *named and epigraphed* - an evocative title and a one-line
+  aphorism - so a partner remembers the frame rather than the paragraph.
+* Evidence is tabulated, not narrated: a two-column ELEMENT / EVIDENCE FROM
+  DECK table, which forces each claim to be attached to a named element and
+  keeps the prose from absorbing unsourced detail.
+
+Nothing here describes a specific company. Placeholders are in square brackets.
 """
 
 from __future__ import annotations
@@ -21,40 +30,286 @@ from app.analysis.archetype_library import DIMENSION_LABELS, DIMENSIONS
 
 VIGNETTE_COUNT = 5
 
+DOCUMENT_TITLE_PATTERN = "{company} - Investor-framed Vignettes"
+
 # ----------------------------------------------------------------------
-# Page contract
+# Page contract - matched to the reference document
 # ----------------------------------------------------------------------
 PAGE = {
     "size": "US Letter",
     "orientation": "portrait",
-    "width_pt": 612.0,
-    "height_pt": 792.0,
-    "pages": 1,
-    "margin_x_pt": 42.0,
-    "margin_top_pt": 38.0,
-    "margin_bottom_pt": 34.0,
-    "layout": "single column - five stacked vignette cards between a header and a footer",
+    "width_in": 8.5,
+    "height_in": 11.0,
+    "margin_left_in": 1.0,
+    "margin_right_in": 1.0,
+    "margin_top_in": 0.75,
+    "margin_bottom_in": 0.75,
+    "pages": "flows to length - typically 4 to 6 pages for five vignettes",
+    "layout": "single column; each vignette is a titled block, kept off a page break",
 }
 
 TYPOGRAPHY = {
     "family": "Open Sans, falling back to Arial, Helvetica, DejaVu Sans",
-    "company_pt": 20.0,
-    "subtitle_pt": 10.5,
-    "description_pt": 8.6,
-    "archetype_pt": 10.5,
-    "label_pt": 6.4,
-    "body_pt": 8.4,
-    "evidence_pt": 8.2,
-    "source_pt": 6.6,
-    "footer_pt": 6.8,
-    "min_body_pt": 7.5,
-    "fit_policy": (
-        "Sizes and spacing step down through a bounded ladder until the five "
-        "vignettes fit one page; body and evidence text never go below 7.5pt, and "
-        "a two-page result is an error rather than a silent outcome. If the floor "
-        "is reached, generated copy is shortened - never the type."
+    "document_title_pt": 16.0,
+    "vignette_marker_pt": 13.0,
+    "archetype_title_pt": 11.0,
+    "epigraph_pt": 11.0,
+    "label_pt": 11.0,
+    "body_pt": 11.0,
+    "table_header_pt": 10.0,
+    "table_body_pt": 10.0,
+    "footer_pt": 7.0,
+    "notes": (
+        "The reference document sets titles bold at 16 and 13pt and runs every "
+        "other element at 11pt, distinguishing labels from prose by weight rather "
+        "than size. Keep that: a single body size is what makes the page scan."
     ),
 }
+
+
+# ----------------------------------------------------------------------
+# Field model
+# ----------------------------------------------------------------------
+KINDS = ("text", "prose", "epigraph", "enum", "table", "callout", "list_text")
+
+
+@dataclass(frozen=True)
+class Field:
+    id: str
+    label: str
+    kind: str
+    required: bool = False
+    placeholder: str = ""
+    allowed_values: Tuple[str, ...] = ()
+    min_words: Optional[int] = None
+    max_words: Optional[int] = None
+    rows: Optional[int] = None
+    columns: Tuple[str, ...] = ()
+    printed: bool = True
+    notes: str = ""
+
+
+@dataclass(frozen=True)
+class Section:
+    id: str
+    title: str
+    region: str  # header | vignette | footer
+    layout: str
+    fields: Tuple[Field, ...] = ()
+    notes: str = ""
+
+
+# The eight parts of a vignette, in printed order. Labels are exactly as they
+# appear in the reference document; changing one changes the rendered page.
+SECTIONS: Tuple[Section, ...] = (
+    Section(
+        id="header",
+        title="",
+        region="header",
+        layout="document_title",
+        notes="One bold title line. No subtitle, no description paragraph.",
+        fields=(
+            Field(
+                "document_title",
+                "Document title",
+                "text",
+                True,
+                "[COMPANY] - Investor-framed Vignettes",
+                notes="Rendered from DOCUMENT_TITLE_PATTERN; not extracted.",
+            ),
+            Field("company_name", "Company", "text", True, "[COMPANY NAME]"),
+        ),
+    ),
+    Section(
+        id="vignette",
+        title="VIGNETTE N",
+        region="vignette",
+        layout="titled_block",
+        notes=(
+            f"Repeated exactly {VIGNETTE_COUNT} times. The marker VIGNETTE N sits "
+            "above an evocative title and a one-line epigraph, then six labelled "
+            "parts. Two of them are tables, not prose."
+        ),
+        fields=(
+            Field(
+                "archetype_title",
+                "Archetype title",
+                "text",
+                True,
+                "[An evocative, memorable name for the frame - optionally "
+                "'Name - Qualifying Subtitle']",
+                min_words=2,
+                max_words=10,
+                notes=(
+                    "Not the textbook label. The reference uses 'The Retrofit Wedge', "
+                    "'The Trojan Horse - Hospitality Beachhead to Platform'. The "
+                    "standard archetype it maps to is recorded separately."
+                ),
+            ),
+            Field(
+                "archetype",
+                "Standard archetype",
+                "text",
+                True,
+                "[The recognisable investor archetype this title maps to]",
+                printed=False,
+                notes="Kept for the selector and the JSON; the page prints the title.",
+            ),
+            Field(
+                "epigraph",
+                "Epigraph",
+                "epigraph",
+                True,
+                "[A one-line aphorism capturing the frame, in double quotes]",
+                min_words=8,
+                max_words=22,
+                notes=(
+                    "Printed in quotation marks beneath the title. It should state "
+                    "the pattern, not the company - memorable enough to be repeated "
+                    "in an IC discussion."
+                ),
+            ),
+            Field(
+                "investment_thesis",
+                "Investment Thesis",
+                "prose",
+                True,
+                "[Why this company resembles the archetype, naming the mechanism "
+                "the deck describes and the analogy an investor would reach for]",
+                min_words=55,
+                max_words=90,
+            ),
+            Field(
+                "deck_cited_evidence",
+                "Deck-Cited Evidence",
+                "table",
+                True,
+                "[Named element | the deck fact supporting it, with figures and "
+                "a slide reference]",
+                rows=3,
+                columns=("ELEMENT", "EVIDENCE FROM DECK"),
+                notes=(
+                    "Exactly three rows. The left cell names what the evidence is "
+                    "about (2-4 words); the right cell carries the fact with its "
+                    "figures. Tabulating this is what stops unsourced detail "
+                    "drifting into the prose."
+                ),
+                max_words=40,
+            ),
+            Field(
+                "return_model",
+                "Return Model",
+                "prose",
+                True,
+                "[How money is made and what the return depends on, using the "
+                "deck's own economics]",
+                min_words=30,
+                max_words=60,
+            ),
+            Field(
+                "gating_milestone",
+                "Gating Milestone",
+                "prose",
+                True,
+                "[The single event that must occur before the thesis can advance, "
+                "with its stated date]",
+                min_words=12,
+                max_words=35,
+            ),
+            Field(
+                "red_flag",
+                "Red Flag",
+                "callout",
+                True,
+                "[The most material risk to this specific frame, stated concretely "
+                "- rendered in a bordered callout box]",
+                min_words=22,
+                max_words=50,
+                notes=(
+                    "A single-cell bordered table in the reference document, which "
+                    "is what makes it impossible to skim past. One risk, the one "
+                    "that would break THIS frame - not a generic risk list."
+                ),
+            ),
+            Field(
+                "closing_ic_question",
+                "Closing IC Question",
+                "prose",
+                True,
+                "[The question to put to the founder, targeting the weakest link "
+                "in this frame]",
+                min_words=12,
+                max_words=30,
+            ),
+            Field(
+                "confidence",
+                "Confidence",
+                "enum",
+                True,
+                "[high | medium | low]",
+                allowed_values=("high", "medium", "low"),
+                printed=False,
+                notes="Drives the low-evidence caveat; not printed per vignette.",
+            ),
+            Field(
+                "dimension",
+                "Dimension",
+                "enum",
+                True,
+                "[Which dimension of the deal this frame illuminates]",
+                allowed_values=DIMENSIONS,
+                printed=False,
+                notes="Used to enforce that the five frames are not near-duplicates.",
+            ),
+            Field(
+                "supporting_slides",
+                "Supporting slides",
+                "list_text",
+                True,
+                "[Every slide number the vignette draws on]",
+                printed=False,
+                notes="Slide references appear inline in the evidence table.",
+            ),
+        ),
+    ),
+    Section(
+        id="footer",
+        title="",
+        region="footer",
+        layout="footer_line",
+        notes=(
+            "The TEN Capital single-line centred footer, per the house standard: "
+            "title, page number, compilation line, logo."
+        ),
+        fields=(
+            Field(
+                "footer_line",
+                "Footer",
+                "text",
+                True,
+                "[Document Title]   [PAGE#]   Compiled on [DATE] by TEN Capital Network",
+            ),
+            Field(
+                "source_note",
+                "Source note",
+                "text",
+                True,
+                "Analysis based solely on information supplied in the deck: "
+                "[SOURCE FILENAME], [N] slides.",
+            ),
+            Field(
+                "confidence_caveat",
+                "Confidence caveat",
+                "text",
+                False,
+                "[N] vignette(s) rest on limited deck evidence - verify before "
+                "relying on them",
+                notes="Printed only when a vignette's confidence is low.",
+            ),
+        ),
+    ),
+)
+
 
 # ----------------------------------------------------------------------
 # Grounding
@@ -95,15 +350,18 @@ GROUNDING_RULES: Tuple[str, ...] = (
     "Never fabricate revenue, customers, partners, market size, growth, margins, "
     "pipeline, regulatory status, patents, financing, valuation, team experience, "
     "or exit opportunities.",
-    "Where evidence is thin, hedge explicitly in the language and set the "
-    "vignette's confidence to low. A frankly hedged vignette is correct output.",
-    "Do not force an archetype the evidence does not support; a weaker but honest "
-    "set of five beats five confident inventions.",
+    "The evidence table carries figures; the prose may interpret them but may not "
+    "introduce figures the table does not support.",
+    "The epigraph is rhetorical, not evidential - it must not assert a fact the "
+    "deck has not established.",
+    "Where evidence is thin, hedge explicitly and set the vignette's confidence to "
+    "low. A frankly hedged vignette is correct output.",
+    "Do not force an archetype the evidence does not support.",
     "Promotional language is barred unless quoted from the deck and attributed.",
 )
 
 # ----------------------------------------------------------------------
-# Archetype selection (brief section 9)
+# Archetype selection
 # ----------------------------------------------------------------------
 SCORING: Tuple[Tuple[str, int, str], ...] = (
     ("evidence_strength", 30, "How directly the deck supports this framing."),
@@ -127,212 +385,6 @@ SELECTION = {
 
 
 # ----------------------------------------------------------------------
-# Field model
-# ----------------------------------------------------------------------
-KINDS = ("text", "prose", "enum", "list_text", "list_object", "number")
-
-
-@dataclass(frozen=True)
-class Field:
-    id: str
-    label: str
-    kind: str
-    required: bool = False
-    placeholder: str = ""
-    allowed_values: Tuple[str, ...] = ()
-    max_items: Optional[int] = None
-    min_words: Optional[int] = None
-    max_words: Optional[int] = None
-    item_fields: Tuple[Tuple[str, str], ...] = ()
-    printed: bool = True
-    notes: str = ""
-
-
-@dataclass(frozen=True)
-class Section:
-    id: str
-    title: str
-    region: str  # header | vignette | footer
-    layout: str
-    fields: Tuple[Field, ...] = ()
-    notes: str = ""
-
-
-SECTIONS: Tuple[Section, ...] = (
-    Section(
-        id="header",
-        title="",
-        region="header",
-        layout="identity_block",
-        notes=(
-            "Company name, the fixed document subtitle, and a one-line description "
-            "in the deck's own terms, above a full-width rule."
-        ),
-        fields=(
-            Field("company_name", "Company", "text", True, "[COMPANY NAME]"),
-            Field(
-                "document_subtitle",
-                "Subtitle",
-                "text",
-                True,
-                "Investor Deal Archetypes",
-                notes="Fixed string; not extracted.",
-            ),
-            Field(
-                "one_sentence_description",
-                "Description",
-                "prose",
-                True,
-                "[What the company does, in the deck's own terms]",
-                max_words=25,
-            ),
-            Field("sector", "Sector", "text", False, "[Sector / sub-sector]"),
-            Field("stage", "Stage", "text", False, "[Stage, only if the deck states it]"),
-        ),
-    ),
-    Section(
-        id="vignette",
-        title="N | ARCHETYPE NAME",
-        region="vignette",
-        layout="numbered_card",
-        notes=(
-            f"Repeated exactly {VIGNETTE_COUNT} times. Each card is a numbered rule, "
-            "the archetype in small caps, then five labelled parts. Target 90-130 "
-            "words per vignette across all parts."
-        ),
-        fields=(
-            Field(
-                "archetype",
-                "Archetype",
-                "text",
-                True,
-                "[Investor-recognisable label]",
-                min_words=2,
-                max_words=6,
-                notes="A familiar mental model beats a creative marketing label.",
-            ),
-            Field(
-                "investor_frame",
-                "Investor Frame",
-                "prose",
-                True,
-                "[One sentence on how an investor would mentally categorise this "
-                "opportunity - the pattern, not the company]",
-                min_words=15,
-                max_words=25,
-            ),
-            Field(
-                "why_it_fits",
-                "Why It Fits",
-                "prose",
-                True,
-                "[One or two sentences on why THIS company resembles the archetype, "
-                "referencing the mechanism the deck describes]",
-                min_words=25,
-                max_words=45,
-            ),
-            Field(
-                "evidence",
-                "Deck Evidence",
-                "list_object",
-                True,
-                "[A concrete fact from the deck - a figure, a named partner, a "
-                "stated status - not interpretation]",
-                max_items=3,
-                max_words=18,
-                item_fields=(
-                    ("statement", "The fact, 8-18 words, with its figure where given."),
-                    ("slides", "Array of slide numbers the fact was read from."),
-                ),
-                notes="Two or three bullets. Never a restatement of Why It Fits.",
-            ),
-            Field(
-                "investment_logic",
-                "Investment Logic",
-                "prose",
-                True,
-                "[One sentence on what would make this archetype attractive if it "
-                "holds - conditional, not promissory]",
-                min_words=15,
-                max_words=30,
-            ),
-            Field(
-                "key_question",
-                "Key Question",
-                "prose",
-                True,
-                "[The question to validate before relying on this thesis - targeting "
-                "the weakest link in the frame, answerable by the founder]",
-                min_words=10,
-                max_words=20,
-            ),
-            Field(
-                "confidence",
-                "Confidence",
-                "enum",
-                True,
-                "[high | medium | low]",
-                allowed_values=("high", "medium", "low"),
-                printed=False,
-                notes="Drives the confidence dot printed beside the archetype.",
-            ),
-            Field(
-                "dimension",
-                "Dimension",
-                "enum",
-                True,
-                "[Which dimension of the deal this frame illuminates]",
-                allowed_values=DIMENSIONS,
-                printed=False,
-                notes="Used to enforce that the five frames are not near-duplicates.",
-            ),
-            Field(
-                "supporting_slides",
-                "Supporting slides",
-                "list_text",
-                True,
-                "[Every slide number the vignette draws on]",
-                max_items=12,
-                notes='Printed compactly as "Source: Slides 5, 8, 11".',
-            ),
-        ),
-    ),
-    Section(
-        id="footer",
-        title="",
-        region="footer",
-        layout="footer_line",
-        notes="A rule, then two centred lines.",
-        fields=(
-            Field(
-                "source_line",
-                "Source",
-                "text",
-                True,
-                "Source: Company Pitch Deck  -  [SOURCE FILENAME]  -  [N] slides",
-            ),
-            Field(
-                "disclaimer",
-                "Disclaimer",
-                "text",
-                True,
-                "Analysis based solely on information supplied in the deck. "
-                "Generated by TEN Capital - [DD Mon YYYY] - Internal use only",
-            ),
-            Field(
-                "confidence_caveat",
-                "Confidence caveat",
-                "text",
-                False,
-                "[N] vignette(s) rest on limited evidence - verify before relying on them",
-                notes="Printed only when a vignette's confidence is low.",
-            ),
-        ),
-    ),
-)
-
-
-# ----------------------------------------------------------------------
 # Accessors
 # ----------------------------------------------------------------------
 def section(section_id: str) -> Optional[Section]:
@@ -344,9 +396,9 @@ def vignette_fields() -> Tuple[Field, ...]:
     return found.fields if found else ()
 
 
-def header_fields() -> Tuple[Field, ...]:
-    found = section("header")
-    return found.fields if found else ()
+def printed_parts() -> Tuple[Field, ...]:
+    """The eight parts that actually appear on the page, in order."""
+    return tuple(f for f in vignette_fields() if f.printed)
 
 
 def all_fields() -> List[Field]:
@@ -355,6 +407,16 @@ def all_fields() -> List[Field]:
 
 def word_budget() -> Dict[str, Tuple[Optional[int], Optional[int]]]:
     return {f.id: (f.min_words, f.max_words) for f in vignette_fields() if f.max_words}
+
+
+def evidence_columns() -> Tuple[str, ...]:
+    field = next((f for f in vignette_fields() if f.id == "deck_cited_evidence"), None)
+    return field.columns if field else ()
+
+
+def evidence_rows() -> int:
+    field = next((f for f in vignette_fields() if f.id == "deck_cited_evidence"), None)
+    return field.rows or 3
 
 
 # ----------------------------------------------------------------------
@@ -366,13 +428,14 @@ def _row(f: Field) -> str:
         limits.append(f"{f.min_words}-{f.max_words} words")
     elif f.max_words:
         limits.append(f"max {f.max_words} words")
-    if f.max_items:
-        limits.append(f"max {f.max_items} items")
+    if f.rows:
+        limits.append(f"{f.rows} rows")
     allowed = ", ".join(f.allowed_values) if f.allowed_values else "-"
     kind = f.kind + ("" if f.printed else " *(json only)*")
+    placeholder = f.placeholder.replace("|", "\\|")
     return (
         f"| `{f.id}` | {f.label} | {kind} | {'yes' if f.required else 'no'} | "
-        f"{f.placeholder.replace('|', chr(92) + '|')} | {', '.join(limits) or '-'} | {allowed} |"
+        f"{placeholder} | {', '.join(limits) or '-'} | {allowed} |"
     )
 
 
@@ -380,19 +443,18 @@ def render_markdown() -> str:
     out: List[str] = []
     add = out.append
 
-    add("# Investor Deal Archetypes - One-Page Document Structure")
+    add("# Investor-framed Vignettes - Document Structure")
     add("")
     add(
-        "_Structure template v2.0. Generated from `app/output/document_structure.py` "
+        "_Structure template v3.0. Generated from `app/output/document_structure.py` "
         "- edit that module, not this file._"
     )
     add("")
     add(
-        f"The document contract for the single-page investor summary produced from any "
-        f"uploaded pitch deck. The page carries **{VIGNETTE_COUNT} investor-framed "
-        "vignettes** that position the company in familiar deal archetypes. It defines "
-        "regions, the parts of a vignette, word budgets and limits, and contains no "
-        "company-specific content: every value below is a placeholder."
+        f"The document contract for the investor memo produced from any uploaded pitch "
+        f"deck. It carries **{VIGNETTE_COUNT} investor-framed vignettes** that position "
+        "the company in familiar deal archetypes. It contains no company-specific "
+        "content: every value below is a placeholder."
     )
     add("")
 
@@ -404,8 +466,9 @@ def render_markdown() -> str:
     add("> might those patterns matter?")
     add("")
     add(
-        "It should move a reader from company information, to investment pattern "
-        "recognition, to thesis, to validation question in 60-90 seconds."
+        "Each vignette is named and epigraphed so a partner remembers the frame rather "
+        "than the paragraph, and its evidence is tabulated rather than narrated so "
+        "every claim stays attached to a named element."
     )
     add("")
 
@@ -413,49 +476,55 @@ def render_markdown() -> str:
     add("")
     add(
         f"- **Size / orientation:** {PAGE['size']}, {PAGE['orientation']} "
-        f"({PAGE['width_pt']:.0f} x {PAGE['height_pt']:.0f} pt)"
+        f"({PAGE['width_in']} x {PAGE['height_in']} in)"
     )
-    add(f"- **Pages:** exactly {PAGE['pages']}")
     add(
-        f"- **Margins (pt):** x {PAGE['margin_x_pt']:.0f}, top {PAGE['margin_top_pt']:.0f}, "
-        f"bottom {PAGE['margin_bottom_pt']:.0f}"
+        f"- **Margins (in):** left {PAGE['margin_left_in']}, right {PAGE['margin_right_in']}, "
+        f"top {PAGE['margin_top_in']}, bottom {PAGE['margin_bottom_in']}"
     )
+    add(f"- **Length:** {PAGE['pages']}")
     add(f"- **Layout:** {PAGE['layout']}")
     add(f"- **Type:** {TYPOGRAPHY['family']}")
     sizes = ", ".join(
-        f"{k.replace('_pt', '')} {v}"
-        for k, v in TYPOGRAPHY.items()
-        if k.endswith("_pt") and not k.startswith("min_")
+        f"{k.replace('_pt', '')} {v}" for k, v in TYPOGRAPHY.items() if k.endswith("_pt")
     )
     add(f"- **Sizes (pt):** {sizes}")
-    add(f"- **Floor:** body text never below {TYPOGRAPHY['min_body_pt']} pt")
-    add(f"- **Fit policy:** {TYPOGRAPHY['fit_policy']}")
+    add(f"- **Note:** {TYPOGRAPHY['notes']}")
     add("")
 
     add("## Reading order")
     add("")
     add("```")
-    add("+--------------------------------------------------------------+")
-    add("| COMPANY NAME                                                 |")
-    add("| Investor Deal Archetypes                                     |")
-    add("| [one-line company description]                               |")
-    add("+--------------------------------------------------------------+")
-    add("| 1 | ARCHETYPE NAME                                     (o)   |")
-    add("|     Investor Frame   ...                                     |")
-    add("|     Why It Fits      ...                                     |")
-    add("|     Deck Evidence    - ...                                   |")
-    add("|                      - ...                                   |")
-    add("|     Investment Logic ...                                     |")
-    add("|     Key Question     ...              Source: Slides 5, 8    |")
-    add("+--------------------------------------------------------------+")
-    add("| 2 | ARCHETYPE NAME                                           |")
-    add("| 3 | ARCHETYPE NAME                                           |")
-    add("| 4 | ARCHETYPE NAME                                           |")
-    add("| 5 | ARCHETYPE NAME                                           |")
-    add("+--------------------------------------------------------------+")
-    add("| Source: Company Pitch Deck - [FILE] - [N] slides             |")
-    add("| Analysis based solely on information supplied in the deck    |")
-    add("+--------------------------------------------------------------+")
+    add("[COMPANY] - Investor-framed Vignettes            <- 16pt bold")
+    add("")
+    add("VIGNETTE 1                                       <- 13pt bold")
+    add("The Evocative Title - Qualifying Subtitle        <- 11pt bold")
+    add('"A one-line aphorism capturing the frame."       <- 11pt, quoted')
+    add("")
+    add("Investment Thesis                                <- bold label")
+    add("    [55-90 words]")
+    add("Deck-Cited Evidence                              <- bold label")
+    add("    +---------------------+-------------------------------+")
+    add("    | ELEMENT             | EVIDENCE FROM DECK            |")
+    add("    +---------------------+-------------------------------+")
+    add("    | [Named element]     | [Fact with figures, Slide N]  |")
+    add("    | [Named element]     | [Fact with figures, Slide N]  |")
+    add("    | [Named element]     | [Fact with figures, Slide N]  |")
+    add("    +---------------------+-------------------------------+")
+    add("Return Model                                     <- bold label")
+    add("    [30-60 words]")
+    add("Gating Milestone                                 <- bold label")
+    add("    [12-35 words]")
+    add("Red Flag                                         <- bold label")
+    add("    +-----------------------------------------------------+")
+    add("    | [22-50 words, in a bordered callout box]             |")
+    add("    +-----------------------------------------------------+")
+    add("Closing IC Question                              <- bold label")
+    add("    [12-30 words]")
+    add("")
+    add("VIGNETTE 2 ... 5                                 <- same shape")
+    add("")
+    add("[Title]  [Page]  Compiled on [DATE] by TEN Capital Network  [logo]")
     add("```")
     add("")
 
@@ -477,17 +546,34 @@ def render_markdown() -> str:
             add(_row(f))
         add("")
         for f in sec.fields:
-            if f.item_fields:
-                add(f"`{f.id}` item shape:")
+            if f.columns:
+                add(f"`{f.id}` table shape - {f.rows} rows under a fixed header:")
                 add("")
-                add("| Key | Contents |")
-                add("|---|---|")
-                for key, meaning in f.item_fields:
-                    add(f"| `{key}` | {meaning} |")
+                add("| " + " | ".join(f.columns) + " |")
+                add("|" + "---|" * len(f.columns))
+                for _ in range(f.rows or 0):
+                    add("| [named element] | [deck fact with figures and slide] |")
                 add("")
             if f.notes:
                 add(f"> `{f.id}`: {f.notes}")
                 add("")
+
+    add("## Word budget")
+    add("")
+    add("Per vignette, the parts that carry prose:")
+    add("")
+    add("| Part | Words |")
+    add("|---|---|")
+    total_low = total_high = 0
+    for f in vignette_fields():
+        if not f.max_words:
+            continue
+        low = f.min_words or 0
+        add(f"| {f.label} | {low}-{f.max_words} |")
+        total_low += low
+        total_high += f.max_words
+    add(f"| **Total per vignette** | **{total_low}-{total_high}** |")
+    add("")
 
     add("## Archetype selection")
     add("")
@@ -527,7 +613,7 @@ def render_markdown() -> str:
     add("Where evidence is insufficient, use hedging language such as:")
     add("")
     for phrase in HEDGE_PHRASES:
-        add(f"- \"{phrase}\"")
+        add(f'- "{phrase}"')
     add("")
     add(
         "**Barred language** (unless quoted from the deck and attributed): "
@@ -543,19 +629,18 @@ def render_markdown() -> str:
     add('  "profile": { "company_name": "", "one_sentence_description": "", "...": [] },')
     add('  "candidates": [')
     add('    { "archetype": "", "dimension": "", "rationale": "",')
-    add(
-        "      "
-        + ", ".join(f'"{name}": 0' for name, _, _ in SCORING)
-        + ","
-    )
+    add("      " + ", ".join(f'"{n}": 0' for n, _, _ in SCORING) + ",")
     add('      "supporting_slides": [], "selected": false }')
     add("  ],")
     add('  "vignettes": [')
     add("    {")
     add('      "number": 1,')
     for f in vignette_fields():
-        if f.id == "evidence":
-            add('      "evidence": [ { "statement": "", "slides": [] } ],')
+        if f.kind == "table":
+            add(
+                '      "deck_cited_evidence": '
+                '[ { "element": "", "evidence": "", "slides": [] } ],'
+            )
         elif f.id == "supporting_slides":
             add('      "supporting_slides": []')
         else:

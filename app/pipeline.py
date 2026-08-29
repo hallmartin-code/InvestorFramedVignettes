@@ -15,7 +15,7 @@ from app.ingestion import load_deck
 from app.models.deck import Deck
 from app.models.analysis import Analysis
 from app.notifications.emailer import EmailOutcome, send_result_email
-from app.output.pdf_generator import generate_pdf
+from app.output.docx_generator import generate_docx
 from app.utils.logging import get_logger
 
 log = get_logger("pipeline")
@@ -25,7 +25,7 @@ log = get_logger("pipeline")
 class Result:
     deck: Deck
     analysis: Analysis
-    pdf_path: Path
+    doc_path: Path
     json_path: Optional[Path] = None
     email: EmailOutcome = None  # type: ignore[assignment]
 
@@ -63,7 +63,7 @@ def run(
     analysis = analyze(deck, client, settings=settings, attach_source=settings.attach_pdf)
 
     stem = basename or slug(analysis.display_name())
-    pdf_path = generate_pdf(analysis, output_dir / f"{stem}_vignettes.pdf")
+    doc_path = generate_docx(analysis, output_dir / f"{stem}_vignettes.docx")
 
     json_path = None
     if write_json:
@@ -80,7 +80,7 @@ def run(
         extras = [json_path] if (email_settings.attach_json and json_path) else []
         outcome = send_result_email(
             analysis,
-            pdf_path,
+            doc_path,
             to=email_to,
             config=email_settings,
             extra_attachments=extras,
@@ -90,7 +90,7 @@ def run(
     return Result(
         deck=deck,
         analysis=analysis,
-        pdf_path=pdf_path,
+        doc_path=doc_path,
         json_path=json_path,
         email=outcome,
     )

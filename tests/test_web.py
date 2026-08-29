@@ -116,10 +116,10 @@ def test_rejects_an_oversized_upload(client: TestClient, monkeypatch):
 
 def test_unknown_job_is_a_404(client: TestClient):
     assert client.get("/jobs/nope").status_code == 404
-    assert client.get("/jobs/nope/pdf").status_code == 404
+    assert client.get("/jobs/nope/docx").status_code == 404
 
 
-def test_full_run_produces_a_downloadable_pdf_and_json(client: TestClient, sample_pdf: Path):
+def test_full_run_produces_a_downloadable_docx_and_json(client: TestClient, sample_pdf: Path):
     with sample_pdf.open("rb") as handle:
         response = client.post(
             "/analyze", files={"deck": ("sample_deck.pdf", handle, "application/pdf")}
@@ -133,10 +133,10 @@ def test_full_run_produces_a_downloadable_pdf_and_json(client: TestClient, sampl
     assert state["slots"] == "5 vignettes"
     assert len(state["archetypes"]) == 5
 
-    pdf = client.get(f"/jobs/{job_id}/pdf")
-    assert pdf.status_code == 200
-    assert pdf.headers["content-type"] == "application/pdf"
-    assert pdf.content.startswith(b"%PDF")
+    docx = client.get(f"/jobs/{job_id}/docx")
+    assert docx.status_code == 200
+    assert "wordprocessingml" in docx.headers["content-type"]
+    assert docx.content.startswith(b"PK")  # a .docx is a zip container
 
     payload = client.get(f"/jobs/{job_id}/json")
     assert payload.status_code == 200
@@ -157,7 +157,7 @@ def test_downloads_are_refused_until_the_job_finishes(client: TestClient):
     job = server.Job(id="pending", filename="x.pdf")
     server._jobs[job.id] = job
     try:
-        assert client.get(f"/jobs/{job.id}/pdf").status_code == 409
+        assert client.get(f"/jobs/{job.id}/docx").status_code == 409
     finally:
         server._jobs.pop(job.id, None)
 

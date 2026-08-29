@@ -177,25 +177,52 @@ def vignettes_reply(archetypes: Optional[List[str]] = None) -> Dict[str, Any]:
     return {
         "vignettes": [
             {
-                "archetype": name,
-                "investor_frame": (
-                    "Contracted monthly revenue per container compounds as the "
-                    "installed base of sensors grows."
+                "archetype_title": f"The {name.split()[0]} Angle",
+                "epigraph": (
+                    "Sell the sensor at cost; the monthly fee is where the business lives."
                 ),
-                "why_it_fits": (
+                "investment_thesis": (
                     "The deck describes sensors supplied at cost with revenue earned "
                     "through a $40 per-container monthly fee, which is a subscription "
-                    "shape rather than a hardware sale."
+                    "shape rather than a hardware sale. The analogy is a metered utility "
+                    "installed inside someone else's freight: the hardware is the "
+                    "connection charge and the monthly line is the business."
                 ),
-                "evidence": [
-                    {"statement": "$40 per container per month", "slides": [3]},
-                    {"statement": "Sensors supplied at cost", "slides": [3]},
+                "deck_cited_evidence": [
+                    {
+                        "element": "Unit pricing",
+                        "evidence": "$40 per container per month, sensors supplied at cost",
+                        "slides": [3],
+                    },
+                    {
+                        "element": "Problem scale",
+                        "evidence": "18% of shipments spoil, a $2.4B annual write-off",
+                        "slides": [2],
+                    },
+                    {
+                        "element": "Early traction",
+                        "evidence": "Two pilots signed with freight forwarders",
+                        "slides": [2],
+                    },
                 ],
-                "investment_logic": (
-                    "If retention holds, contracted revenue could compound without a "
-                    "proportional increase in hardware cost."
+                "return_model": (
+                    "Revenue is recurring per container rather than per unit shipped, so "
+                    "contracted revenue compounds with the installed base while hardware "
+                    "cost stays flat. All figures are forward-looking."
                 ),
-                "key_question": "What is renewal behaviour on the earliest pilot contracts?",
+                "gating_milestone": (
+                    "Conversion of the two signed pilots into paying multi-container "
+                    "contracts, which the deck does not date."
+                ),
+                "red_flag": (
+                    "Revenue is entirely prospective: the deck shows two pilots and no "
+                    "recognised revenue, and gives no renewal or churn history to support "
+                    "the compounding assumption."
+                ),
+                "closing_ic_question": (
+                    "What is renewal behaviour on the earliest pilot, and at what "
+                    "container count does an account become profitable?"
+                ),
                 "confidence": "medium",
                 "supporting_slides": [2, 3],
             }

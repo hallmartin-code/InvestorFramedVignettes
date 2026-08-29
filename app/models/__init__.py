@@ -3,7 +3,7 @@ from app.models.analysis import (
     ArchetypeCandidate,
     CompanyProfile,
     Evidence,
-    EvidenceBullet,
+    EvidenceRow,
     Provenance,
     Vignette,
 )
@@ -15,7 +15,7 @@ __all__ = [
     "CompanyProfile",
     "Deck",
     "Evidence",
-    "EvidenceBullet",
+    "EvidenceRow",
     "Provenance",
     "Slide",
     "Table",

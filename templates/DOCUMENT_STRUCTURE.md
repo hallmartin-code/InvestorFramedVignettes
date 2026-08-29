@@ -1,8 +1,8 @@
-# Investor Deal Archetypes - One-Page Document Structure
+# Investor-framed Vignettes - Document Structure
 
-_Structure template v2.0. Generated from `app/output/document_structure.py` - edit that module, not this file._
+_Structure template v3.0. Generated from `app/output/document_structure.py` - edit that module, not this file._
 
-The document contract for the single-page investor summary produced from any uploaded pitch deck. The page carries **5 investor-framed vignettes** that position the company in familiar deal archetypes. It defines regions, the parts of a vignette, word budgets and limits, and contains no company-specific content: every value below is a placeholder.
+The document contract for the investor memo produced from any uploaded pitch deck. It carries **5 investor-framed vignettes** that position the company in familiar deal archetypes. It contains no company-specific content: every value below is a placeholder.
 
 ## Purpose
 
@@ -11,43 +11,51 @@ The document does not answer *what does this startup do?* It answers:
 > What familiar investment patterns does this opportunity resemble, and why
 > might those patterns matter?
 
-It should move a reader from company information, to investment pattern recognition, to thesis, to validation question in 60-90 seconds.
+Each vignette is named and epigraphed so a partner remembers the frame rather than the paragraph, and its evidence is tabulated rather than narrated so every claim stays attached to a named element.
 
 ## Page contract
 
-- **Size / orientation:** US Letter, portrait (612 x 792 pt)
-- **Pages:** exactly 1
-- **Margins (pt):** x 42, top 38, bottom 34
-- **Layout:** single column - five stacked vignette cards between a header and a footer
+- **Size / orientation:** US Letter, portrait (8.5 x 11.0 in)
+- **Margins (in):** left 1.0, right 1.0, top 0.75, bottom 0.75
+- **Length:** flows to length - typically 4 to 6 pages for five vignettes
+- **Layout:** single column; each vignette is a titled block, kept off a page break
 - **Type:** Open Sans, falling back to Arial, Helvetica, DejaVu Sans
-- **Sizes (pt):** company 20.0, subtitle 10.5, description 8.6, archetype 10.5, label 6.4, body 8.4, evidence 8.2, source 6.6, footer 6.8
-- **Floor:** body text never below 7.5 pt
-- **Fit policy:** Sizes and spacing step down through a bounded ladder until the five vignettes fit one page; body and evidence text never go below 7.5pt, and a two-page result is an error rather than a silent outcome. If the floor is reached, generated copy is shortened - never the type.
+- **Sizes (pt):** document_title 16.0, vignette_marker 13.0, archetype_title 11.0, epigraph 11.0, label 11.0, body 11.0, table_header 10.0, table_body 10.0, footer 7.0
+- **Note:** The reference document sets titles bold at 16 and 13pt and runs every other element at 11pt, distinguishing labels from prose by weight rather than size. Keep that: a single body size is what makes the page scan.
 
 ## Reading order
 
 ```
-+--------------------------------------------------------------+
-| COMPANY NAME                                                 |
-| Investor Deal Archetypes                                     |
-| [one-line company description]                               |
-+--------------------------------------------------------------+
-| 1 | ARCHETYPE NAME                                     (o)   |
-|     Investor Frame   ...                                     |
-|     Why It Fits      ...                                     |
-|     Deck Evidence    - ...                                   |
-|                      - ...                                   |
-|     Investment Logic ...                                     |
-|     Key Question     ...              Source: Slides 5, 8    |
-+--------------------------------------------------------------+
-| 2 | ARCHETYPE NAME                                           |
-| 3 | ARCHETYPE NAME                                           |
-| 4 | ARCHETYPE NAME                                           |
-| 5 | ARCHETYPE NAME                                           |
-+--------------------------------------------------------------+
-| Source: Company Pitch Deck - [FILE] - [N] slides             |
-| Analysis based solely on information supplied in the deck    |
-+--------------------------------------------------------------+
+[COMPANY] - Investor-framed Vignettes            <- 16pt bold
+
+VIGNETTE 1                                       <- 13pt bold
+The Evocative Title - Qualifying Subtitle        <- 11pt bold
+"A one-line aphorism capturing the frame."       <- 11pt, quoted
+
+Investment Thesis                                <- bold label
+    [55-90 words]
+Deck-Cited Evidence                              <- bold label
+    +---------------------+-------------------------------+
+    | ELEMENT             | EVIDENCE FROM DECK            |
+    +---------------------+-------------------------------+
+    | [Named element]     | [Fact with figures, Slide N]  |
+    | [Named element]     | [Fact with figures, Slide N]  |
+    | [Named element]     | [Fact with figures, Slide N]  |
+    +---------------------+-------------------------------+
+Return Model                                     <- bold label
+    [30-60 words]
+Gating Milestone                                 <- bold label
+    [12-35 words]
+Red Flag                                         <- bold label
+    +-----------------------------------------------------+
+    | [22-50 words, in a bordered callout box]             |
+    +-----------------------------------------------------+
+Closing IC Question                              <- bold label
+    [12-30 words]
+
+VIGNETTE 2 ... 5                                 <- same shape
+
+[Title]  [Page]  Compiled on [DATE] by TEN Capital Network  [logo]
 ```
 
 ## Sections
@@ -56,69 +64,92 @@ It should move a reader from company information, to investment pattern recognit
 
 - **id:** `header`
 - **region:** `header`
-- **layout:** `identity_block`
-- **notes:** Company name, the fixed document subtitle, and a one-line description in the deck's own terms, above a full-width rule.
+- **layout:** `document_title`
+- **notes:** One bold title line. No subtitle, no description paragraph.
 
 | Field | Label | Kind | Required | Placeholder | Limits | Allowed values |
 |---|---|---|---|---|---|---|
+| `document_title` | Document title | text | yes | [COMPANY] - Investor-framed Vignettes | - | - |
 | `company_name` | Company | text | yes | [COMPANY NAME] | - | - |
-| `document_subtitle` | Subtitle | text | yes | Investor Deal Archetypes | - | - |
-| `one_sentence_description` | Description | prose | yes | [What the company does, in the deck's own terms] | max 25 words | - |
-| `sector` | Sector | text | no | [Sector / sub-sector] | - | - |
-| `stage` | Stage | text | no | [Stage, only if the deck states it] | - | - |
 
-> `document_subtitle`: Fixed string; not extracted.
+> `document_title`: Rendered from DOCUMENT_TITLE_PATTERN; not extracted.
 
-### N | ARCHETYPE NAME
+### VIGNETTE N
 
 - **id:** `vignette`
 - **region:** `vignette`
-- **layout:** `numbered_card`
-- **notes:** Repeated exactly 5 times. Each card is a numbered rule, the archetype in small caps, then five labelled parts. Target 90-130 words per vignette across all parts.
+- **layout:** `titled_block`
+- **notes:** Repeated exactly 5 times. The marker VIGNETTE N sits above an evocative title and a one-line epigraph, then six labelled parts. Two of them are tables, not prose.
 
 | Field | Label | Kind | Required | Placeholder | Limits | Allowed values |
 |---|---|---|---|---|---|---|
-| `archetype` | Archetype | text | yes | [Investor-recognisable label] | 2-6 words | - |
-| `investor_frame` | Investor Frame | prose | yes | [One sentence on how an investor would mentally categorise this opportunity - the pattern, not the company] | 15-25 words | - |
-| `why_it_fits` | Why It Fits | prose | yes | [One or two sentences on why THIS company resembles the archetype, referencing the mechanism the deck describes] | 25-45 words | - |
-| `evidence` | Deck Evidence | list_object | yes | [A concrete fact from the deck - a figure, a named partner, a stated status - not interpretation] | max 18 words, max 3 items | - |
-| `investment_logic` | Investment Logic | prose | yes | [One sentence on what would make this archetype attractive if it holds - conditional, not promissory] | 15-30 words | - |
-| `key_question` | Key Question | prose | yes | [The question to validate before relying on this thesis - targeting the weakest link in the frame, answerable by the founder] | 10-20 words | - |
+| `archetype_title` | Archetype title | text | yes | [An evocative, memorable name for the frame - optionally 'Name - Qualifying Subtitle'] | 2-10 words | - |
+| `archetype` | Standard archetype | text *(json only)* | yes | [The recognisable investor archetype this title maps to] | - | - |
+| `epigraph` | Epigraph | epigraph | yes | [A one-line aphorism capturing the frame, in double quotes] | 8-22 words | - |
+| `investment_thesis` | Investment Thesis | prose | yes | [Why this company resembles the archetype, naming the mechanism the deck describes and the analogy an investor would reach for] | 55-90 words | - |
+| `deck_cited_evidence` | Deck-Cited Evidence | table | yes | [Named element \| the deck fact supporting it, with figures and a slide reference] | max 40 words, 3 rows | - |
+| `return_model` | Return Model | prose | yes | [How money is made and what the return depends on, using the deck's own economics] | 30-60 words | - |
+| `gating_milestone` | Gating Milestone | prose | yes | [The single event that must occur before the thesis can advance, with its stated date] | 12-35 words | - |
+| `red_flag` | Red Flag | callout | yes | [The most material risk to this specific frame, stated concretely - rendered in a bordered callout box] | 22-50 words | - |
+| `closing_ic_question` | Closing IC Question | prose | yes | [The question to put to the founder, targeting the weakest link in this frame] | 12-30 words | - |
 | `confidence` | Confidence | enum *(json only)* | yes | [high \| medium \| low] | - | high, medium, low |
 | `dimension` | Dimension | enum *(json only)* | yes | [Which dimension of the deal this frame illuminates] | - | market, business_model, defensibility, growth, strategic |
-| `supporting_slides` | Supporting slides | list_text | yes | [Every slide number the vignette draws on] | max 12 items | - |
+| `supporting_slides` | Supporting slides | list_text *(json only)* | yes | [Every slide number the vignette draws on] | - | - |
 
-> `archetype`: A familiar mental model beats a creative marketing label.
+> `archetype_title`: Not the textbook label. The reference uses 'The Retrofit Wedge', 'The Trojan Horse - Hospitality Beachhead to Platform'. The standard archetype it maps to is recorded separately.
 
-`evidence` item shape:
+> `archetype`: Kept for the selector and the JSON; the page prints the title.
 
-| Key | Contents |
+> `epigraph`: Printed in quotation marks beneath the title. It should state the pattern, not the company - memorable enough to be repeated in an IC discussion.
+
+`deck_cited_evidence` table shape - 3 rows under a fixed header:
+
+| ELEMENT | EVIDENCE FROM DECK |
 |---|---|
-| `statement` | The fact, 8-18 words, with its figure where given. |
-| `slides` | Array of slide numbers the fact was read from. |
+| [named element] | [deck fact with figures and slide] |
+| [named element] | [deck fact with figures and slide] |
+| [named element] | [deck fact with figures and slide] |
 
-> `evidence`: Two or three bullets. Never a restatement of Why It Fits.
+> `deck_cited_evidence`: Exactly three rows. The left cell names what the evidence is about (2-4 words); the right cell carries the fact with its figures. Tabulating this is what stops unsourced detail drifting into the prose.
 
-> `confidence`: Drives the confidence dot printed beside the archetype.
+> `red_flag`: A single-cell bordered table in the reference document, which is what makes it impossible to skim past. One risk, the one that would break THIS frame - not a generic risk list.
+
+> `confidence`: Drives the low-evidence caveat; not printed per vignette.
 
 > `dimension`: Used to enforce that the five frames are not near-duplicates.
 
-> `supporting_slides`: Printed compactly as "Source: Slides 5, 8, 11".
+> `supporting_slides`: Slide references appear inline in the evidence table.
 
 ### (footer - untitled chrome)
 
 - **id:** `footer`
 - **region:** `footer`
 - **layout:** `footer_line`
-- **notes:** A rule, then two centred lines.
+- **notes:** The TEN Capital single-line centred footer, per the house standard: title, page number, compilation line, logo.
 
 | Field | Label | Kind | Required | Placeholder | Limits | Allowed values |
 |---|---|---|---|---|---|---|
-| `source_line` | Source | text | yes | Source: Company Pitch Deck  -  [SOURCE FILENAME]  -  [N] slides | - | - |
-| `disclaimer` | Disclaimer | text | yes | Analysis based solely on information supplied in the deck. Generated by TEN Capital - [DD Mon YYYY] - Internal use only | - | - |
-| `confidence_caveat` | Confidence caveat | text | no | [N] vignette(s) rest on limited evidence - verify before relying on them | - | - |
+| `footer_line` | Footer | text | yes | [Document Title]   [PAGE#]   Compiled on [DATE] by TEN Capital Network | - | - |
+| `source_note` | Source note | text | yes | Analysis based solely on information supplied in the deck: [SOURCE FILENAME], [N] slides. | - | - |
+| `confidence_caveat` | Confidence caveat | text | no | [N] vignette(s) rest on limited deck evidence - verify before relying on them | - | - |
 
 > `confidence_caveat`: Printed only when a vignette's confidence is low.
+
+## Word budget
+
+Per vignette, the parts that carry prose:
+
+| Part | Words |
+|---|---|
+| Archetype title | 2-10 |
+| Epigraph | 8-22 |
+| Investment Thesis | 55-90 |
+| Deck-Cited Evidence | 0-40 |
+| Return Model | 30-60 |
+| Gating Milestone | 12-35 |
+| Red Flag | 22-50 |
+| Closing IC Question | 12-30 |
+| **Total per vignette** | **141-337** |
 
 ## Archetype selection
 
@@ -163,8 +194,10 @@ Every extracted item is classified internally as one of:
 - Every claim must be traceable to a slide in the source deck.
 - Never present an INTERPRETATION as a FACT, and never fill an UNKNOWN with an assumption.
 - Never fabricate revenue, customers, partners, market size, growth, margins, pipeline, regulatory status, patents, financing, valuation, team experience, or exit opportunities.
-- Where evidence is thin, hedge explicitly in the language and set the vignette's confidence to low. A frankly hedged vignette is correct output.
-- Do not force an archetype the evidence does not support; a weaker but honest set of five beats five confident inventions.
+- The evidence table carries figures; the prose may interpret them but may not introduce figures the table does not support.
+- The epigraph is rhetorical, not evidential - it must not assert a fact the deck has not established.
+- Where evidence is thin, hedge explicitly and set the vignette's confidence to low. A frankly hedged vignette is correct output.
+- Do not force an archetype the evidence does not support.
 - Promotional language is barred unless quoted from the deck and attributed.
 
 Where evidence is insufficient, use hedging language such as:
@@ -190,12 +223,15 @@ Where evidence is insufficient, use hedging language such as:
   "vignettes": [
     {
       "number": 1,
+      "archetype_title": "",
       "archetype": "",
-      "investor_frame": "",
-      "why_it_fits": "",
-      "evidence": [ { "statement": "", "slides": [] } ],
-      "investment_logic": "",
-      "key_question": "",
+      "epigraph": "",
+      "investment_thesis": "",
+      "deck_cited_evidence": [ { "element": "", "evidence": "", "slides": [] } ],
+      "return_model": "",
+      "gating_milestone": "",
+      "red_flag": "",
+      "closing_ic_question": "",
       "confidence": "",
       "dimension": "",
       "supporting_slides": []

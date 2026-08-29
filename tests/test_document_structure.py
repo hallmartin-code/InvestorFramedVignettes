@@ -34,40 +34,57 @@ def test_field_ids_are_unique_within_a_section():
         assert len(ids) == len(set(ids)), section.id
 
 
-def test_the_six_parts_of_a_vignette_are_all_present():
-    """The brief fixes these; losing one silently would gut the document."""
-    required = {
-        "archetype",
-        "investor_frame",
-        "why_it_fits",
-        "evidence",
-        "investment_logic",
-        "key_question",
-    }
-    assert required <= {f.id for f in ds.vignette_fields()}
+def test_the_eight_printed_parts_are_all_present():
+    """The reference document fixes these; losing one would gut the format."""
+    required = [
+        "archetype_title",
+        "epigraph",
+        "investment_thesis",
+        "deck_cited_evidence",
+        "return_model",
+        "gating_milestone",
+        "red_flag",
+        "closing_ic_question",
+    ]
+    assert [f.id for f in ds.printed_parts()] == required
+
+
+def test_the_evidence_part_is_a_three_row_table():
+    assert ds.evidence_columns() == ("ELEMENT", "EVIDENCE FROM DECK")
+    assert ds.evidence_rows() == 3
+
+
+def test_the_red_flag_is_a_callout_not_prose():
+    """A bordered box is what makes it impossible to skim past."""
+    red_flag = next(f for f in ds.vignette_fields() if f.id == "red_flag")
+    assert red_flag.kind == "callout"
 
 
 def test_every_prose_part_is_word_budgeted():
-    """Five vignettes only fit one page because each part has a ceiling."""
+    """An unbounded part turns a five-page memo into a fifteen-page one."""
     budget = ds.word_budget()
-    for field_id in ("investor_frame", "why_it_fits", "investment_logic", "key_question"):
+    for field_id in (
+        "epigraph",
+        "investment_thesis",
+        "return_model",
+        "gating_milestone",
+        "red_flag",
+        "closing_ic_question",
+    ):
         low, high = budget[field_id]
         assert low and high and low < high
 
 
-def test_word_budgets_sum_to_a_one_page_document():
-    """90-130 words per vignette, five of them - the brief's target."""
+def test_word_budgets_bracket_the_reference_document():
+    """Vignette 1 of the reference measures ~198 words; the budget must contain it."""
     budget = ds.word_budget()
-    prose = ("investor_frame", "why_it_fits", "investment_logic", "key_question")
-    low = sum(budget[f][0] for f in prose)
-    high = sum(budget[f][1] for f in prose)
-    evidence_high = 3 * budget["evidence"][1]
-    assert 60 <= low
-    assert high + evidence_high <= 200, "a vignette this long will not fit five to a page"
+    low = sum(v[0] or 0 for v in budget.values())
+    high = sum(v[1] for v in budget.values())
+    assert low <= 198 <= high, f"reference length 198 sits outside {low}-{high}"
 
 
 def test_placeholders_describe_the_slot_rather_than_giving_an_example():
-    chrome = {"document_subtitle", "source_line", "disclaimer", "confidence_caveat"}
+    chrome = {"document_title", "footer_line", "source_note", "confidence_caveat"}
     for field in ds.all_fields():
         if field.id in chrome:
             continue
@@ -104,6 +121,11 @@ def test_selection_covers_every_dimension():
 def test_sections_cover_every_region():
     regions = {s.region for s in ds.SECTIONS}
     assert regions == {"header", "vignette", "footer"}
+
+
+def test_the_document_title_pattern_names_the_company():
+    assert "{company}" in ds.DOCUMENT_TITLE_PATTERN
+    assert "Investor-framed Vignettes" in ds.DOCUMENT_TITLE_PATTERN
 
 
 # ----------------------------------------------------------------------
@@ -144,6 +166,9 @@ def test_promotional_vocabulary_is_barred():
         "12,239,785",
         "zoll",
         "northwind",
+        "chillshark",
+        "grizzlies",
+        "four seasons",
     ],
 )
 def test_template_contains_no_company_specific_content(term):

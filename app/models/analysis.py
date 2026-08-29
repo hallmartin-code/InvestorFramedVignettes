@@ -112,28 +112,51 @@ class ArchetypeCandidate(BaseModel):
         )
 
 
-class EvidenceBullet(BaseModel):
-    statement: str = ""
+class EvidenceRow(BaseModel):
+    """One row of the ELEMENT / EVIDENCE FROM DECK table."""
+
+    element: str = ""
+    evidence: str = ""
     slides: List[int] = PydanticField(default_factory=list)
 
 
 class Vignette(BaseModel):
+    """One investor frame, in the eight printed parts of the document contract."""
+
     number: int = 0
+    # The evocative name that prints, and the standard archetype it maps to.
+    archetype_title: str = ""
     archetype: str = ""
-    investor_frame: str = ""
-    why_it_fits: str = ""
-    evidence: List[EvidenceBullet] = PydanticField(default_factory=list)
-    investment_logic: str = ""
-    key_question: str = ""
+    epigraph: str = ""
+    investment_thesis: str = ""
+    deck_cited_evidence: List[EvidenceRow] = PydanticField(default_factory=list)
+    return_model: str = ""
+    gating_milestone: str = ""
+    red_flag: str = ""
+    closing_ic_question: str = ""
     confidence: str = "medium"
     dimension: str = "other"
     supporting_slides: List[int] = PydanticField(default_factory=list)
     score: float = 0.0
 
+    @property
+    def title(self) -> str:
+        """What the page prints: the evocative name, or the standard label."""
+        return (self.archetype_title or self.archetype).strip()
+
+    def prose_parts(self) -> List[str]:
+        return [
+            self.investment_thesis,
+            self.return_model,
+            self.gating_milestone,
+            self.red_flag,
+            self.closing_ic_question,
+        ]
+
     def word_count(self) -> int:
         text = " ".join(
-            [self.investor_frame, self.why_it_fits, self.investment_logic, self.key_question]
-            + [b.statement for b in self.evidence]
+            [self.epigraph] + self.prose_parts()
+            + [f"{r.element} {r.evidence}" for r in self.deck_cited_evidence]
         )
         return len(text.split())
 
@@ -191,4 +214,4 @@ class Analysis(BaseModel):
         return sorted(slides)
 
     def low_confidence(self) -> List[str]:
-        return [v.archetype for v in self.vignettes if v.confidence == "low"]
+        return [v.title for v in self.vignettes if v.confidence == "low"]

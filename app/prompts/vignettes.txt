@@ -1,73 +1,108 @@
-You are writing the five investor-framed vignettes for a one-page deal archetype summary.
+You are writing five investor-framed vignettes for a TEN Capital investment memo.
 
-The five archetypes have already been selected and are given to you. Write each one up. Do
-not substitute a different archetype, do not merge two, do not reorder them, and do not add
-a sixth.
+The five archetypes have already been selected and are given to you. Write each one up.
+Do not substitute a different archetype, do not merge two, do not reorder them, and do
+not add a sixth.
 
-The reader is a partner with 60 to 90 seconds. The page must move them from company
-information, to investment pattern recognition, to thesis, to validation question.
+The reader is an investment committee. Each vignette must move them from company
+information, to pattern recognition, to what the return depends on, to the question they
+should put to the founder.
 
-STRUCTURE - for each vignette
+---
 
-  archetype         The selected label, unchanged.
+THE EIGHT PARTS
 
-  investor_frame    One sentence on how an investor would mentally categorise this
-                    opportunity. 15-25 words. Write the PATTERN, not the company:
-                    "An installed device creates a recurring stream of high-margin
-                    disposable revenue" - not "AcmeCo sells devices to hospitals".
+archetype_title
+  An evocative, memorable name for the frame - the kind a partner repeats in the room.
+  2-10 words. Optionally "Name - Qualifying Subtitle".
+  Good: "The Retrofit Wedge". "The Trojan Horse - Hospitality Beachhead to Platform".
+        "The Validation Stack - Athletes as Social Proof, Hotels as Revenue Proof".
+  Weak: "Razor-and-Blade Model" (that is the textbook label, not a title).
+  Name the mechanism or the move, not the sector.
 
-  why_it_fits       One or two sentences on why THIS company resembles the archetype.
-                    25-45 words. Name the specific mechanism the deck describes.
+epigraph
+  A one-line aphorism capturing the pattern. 8-22 words. No quotation marks - the
+  renderer adds them.
+  Good: "Sell the blade, then the razors - but never ask them to rebuild the bathroom."
+        "Win the room. The rest of the hotel follows."
+        "The NBA logos open the door. The hotel P&L keeps it open."
+  It states the pattern, not the company, and it must not assert a fact the deck has
+  not established. It is rhetoric, not evidence.
 
-  evidence          Two or three bullets, 8-18 words each. Each is a concrete fact from the
-                    deck - a figure, a named partner, a stated status - with the slide
-                    numbers it came from. Not interpretation. Not a restatement of
-                    why_it_fits. Where the deck gives a number, use the number.
+investment_thesis
+  55-90 words. Why THIS company resembles the archetype: the mechanism the deck
+  describes, and the analogy an investor would reach for. Name the specific thing that
+  makes the frame fit - a signed customer, a price point, a structural feature of the
+  product. Reach for a comparison that does real work ("the analogy is Nespresso inside
+  a hotel kitchen"), not decoration.
 
-  investment_logic  One sentence, 15-30 words, on what would make this archetype attractive
-                    if it holds. Conditional, not promissory.
+deck_cited_evidence
+  Exactly three rows of a two-column table.
+    element   What the evidence is about. 2-4 words. "Hardware ASP", "Retrofit proof",
+              "Beachhead customer", "Named strategics".
+    evidence  The deck fact with its figures, up to 30 words, with the slide it came
+              from. Facts only - no interpretation, and nothing the deck does not say.
+  This table is where the numbers live. The prose may interpret these figures but must
+  not introduce figures the table does not support.
 
-  key_question      One question, 10-20 words, that an investor should validate before
-                    relying on this thesis. It must target the weakest link in THIS frame
-                    and be answerable by the founder. Not a generic "how big is the market".
+return_model
+  30-60 words. How money is made and what the return depends on, in the deck's own
+  economics. Margins, pricing, the mix between one-off and recurring, the exit logic -
+  whichever the deck actually supports. If the deck's projections are forward-looking,
+  say so.
 
-  confidence        high   several explicit, quantified deck facts support the frame
-                    medium reasonable, but resting partly on interpretation
-                    low    plausible, but the deck evidences it thinly
+gating_milestone
+  12-35 words. The single event that must occur before this thesis can advance, with the
+  date the deck gives. Not a list. The one gate.
 
-  supporting_slides Every slide the vignette draws on.
+red_flag
+  22-50 words. The most material risk to THIS frame - the thing that would break it,
+  stated concretely, with the figure or contradiction behind it. One risk, not a generic
+  risk list, and a different risk for each vignette. Internal contradictions between
+  slides are first-class red flags: cite both slides.
+
+closing_ic_question
+  12-30 words. The question to put to the founder, targeting the weakest link in this
+  frame. Answerable, specific, and pointed at the gap the vignette exposes. Never a
+  generic "how big is the market".
+
+confidence
+  high    several explicit, quantified deck facts support the frame
+  medium  reasonable, but resting partly on interpretation
+  low     plausible, but the deck evidences it thinly
+
+supporting_slides
+  Every slide the vignette draws on.
+
+---
 
 GROUNDING
 
-Every number, name, status, date and claim must come from the deck. You may interpret; you
-may not invent. Never state a revenue figure, customer, partner, market size, growth rate,
-margin, patent, regulatory status, financing term, valuation, team credential or exit
-prospect the deck does not contain.
+Every number, name, status, date and claim must come from the deck. You may interpret;
+you may not invent. Never state a revenue figure, customer, partner, market size, growth
+rate, margin, patent, regulatory status, financing term, valuation, team credential or
+exit prospect the deck does not contain.
 
 Where a frame rests on interpretation rather than a stated fact, mark it in the language:
   "The deck suggests..."   "This could resemble..."   "Based on the stated..."
   "If validated..."        "The deck does not establish..."
 
-If a vignette's evidence is thin, say so plainly in why_it_fits and set confidence to low.
+If a vignette's evidence is thin, say so plainly in the thesis and set confidence to low.
 A frankly hedged vignette is correct output. A confident vignette resting on invented
 detail is a failure of the whole document.
 
 WRITING STYLE
 
-Write like an investment professional, not a company marketer.
+Write like an investment professional briefing a committee, not a company marketing its
+round. The reference voice is direct, concrete and slightly dry: it prefers the number to
+the adjective, and it is willing to say what is missing.
 
-  Use:   "The company resembles..."       "The opportunity could benefit from..."
-         "The deck indicates..."          "The model creates the potential for..."
-         "If validated, this could..."    "The investment case depends on..."
+  Use:   "The company resembles..."      "The opportunity could benefit from..."
+         "The deck indicates..."         "The model creates the potential for..."
+         "If validated, this could..."   "The investment case depends on..."
 
   Avoid: revolutionary, game-changing, world-class, unprecedented, guaranteed, dominant,
-         massive opportunity - unless you are explicitly quoting the deck and say so.
+         massive opportunity - unless you are quoting the deck and attribute it.
 
-Favour analytical specificity over promotional language: prefer the concrete number to the
-adjective. Do not open two vignettes with the same construction, and do not reuse the same
-verb to start consecutive sections.
-
-LENGTH
-
-Target 90-130 words per vignette across all parts. Five must fit one page, so respect the
-per-field word counts. Do not pad with restatement.
+Vary the construction. Do not open two theses the same way, do not reuse an analogy
+across vignettes, and make each of the five epigraphs sound like a different sentence.

@@ -165,60 +165,85 @@ def _budget(field_id: str) -> str:
 
 
 def vignettes_schema() -> Dict[str, Any]:
-    fields = {f.id: f for f in ds.vignette_fields()}
-
     vignette = {
         "type": "object",
         "properties": {
-            "archetype": {
-                **_STR,
-                "description": "The selected label, unchanged from the input.",
-            },
-            "investor_frame": {
+            "archetype_title": {
                 **_STR,
                 "description": (
-                    "How an investor would mentally categorise the opportunity. Write "
-                    "the pattern, not the company." + _budget("investor_frame")
+                    "An evocative, memorable name for the frame - the kind a partner "
+                    "repeats in an IC discussion. Optionally 'Name - Qualifying "
+                    "Subtitle'." + _budget("archetype_title")
                 ),
             },
-            "why_it_fits": {
+            "epigraph": {
                 **_STR,
                 "description": (
-                    "Why this company resembles the archetype, naming the mechanism "
-                    "the deck describes." + _budget("why_it_fits")
+                    "A one-line aphorism capturing the pattern, not the company. "
+                    "No surrounding quotation marks - the renderer adds them."
+                    + _budget("epigraph")
                 ),
             },
-            "evidence": {
+            "investment_thesis": {
+                **_STR,
+                "description": (
+                    "Why this company resembles the archetype: the mechanism the deck "
+                    "describes, and the analogy an investor would reach for."
+                    + _budget("investment_thesis")
+                ),
+            },
+            "deck_cited_evidence": {
                 "type": "array",
                 "description": (
-                    "Two or three concrete deck facts, each with its slide numbers. "
-                    "Not interpretation, not a restatement of why_it_fits."
+                    "Exactly three rows of the ELEMENT / EVIDENCE FROM DECK table. "
+                    "Facts with figures, not interpretation."
                 ),
                 "items": {
                     "type": "object",
                     "properties": {
-                        "statement": {
+                        "element": {
                             **_STR,
-                            "description": "The fact, 8-18 words, with its figure where given.",
+                            "description": "What the evidence is about, 2-4 words.",
+                        },
+                        "evidence": {
+                            **_STR,
+                            "description": (
+                                "The deck fact with its figures, up to 30 words."
+                            ),
                         },
                         "slides": {**_INT_LIST, "description": "Slides the fact came from."},
                     },
-                    "required": ["statement", "slides"],
+                    "required": ["element", "evidence", "slides"],
                     "additionalProperties": False,
                 },
             },
-            "investment_logic": {
+            "return_model": {
                 **_STR,
                 "description": (
-                    "What would make this archetype attractive if it holds. "
-                    "Conditional, not promissory." + _budget("investment_logic")
+                    "How money is made and what the return depends on, using the "
+                    "deck's own economics." + _budget("return_model")
                 ),
             },
-            "key_question": {
+            "gating_milestone": {
                 **_STR,
                 "description": (
-                    "The question to validate before relying on this thesis, targeting "
-                    "the weakest link in this frame." + _budget("key_question")
+                    "The single event that must occur before this thesis can advance, "
+                    "with its stated date." + _budget("gating_milestone")
+                ),
+            },
+            "red_flag": {
+                **_STR,
+                "description": (
+                    "The most material risk to THIS frame, stated concretely. One "
+                    "risk, the one that would break it - not a generic risk list."
+                    + _budget("red_flag")
+                ),
+            },
+            "closing_ic_question": {
+                **_STR,
+                "description": (
+                    "The question to put to the founder, targeting the weakest link "
+                    "in this frame." + _budget("closing_ic_question")
                 ),
             },
             "confidence": {
@@ -234,12 +259,14 @@ def vignettes_schema() -> Dict[str, Any]:
             },
         },
         "required": [
-            "archetype",
-            "investor_frame",
-            "why_it_fits",
-            "evidence",
-            "investment_logic",
-            "key_question",
+            "archetype_title",
+            "epigraph",
+            "investment_thesis",
+            "deck_cited_evidence",
+            "return_model",
+            "gating_milestone",
+            "red_flag",
+            "closing_ic_question",
             "confidence",
             "supporting_slides",
         ],

@@ -300,16 +300,11 @@ def _to_vignettes(
             )
             vignette = Vignette()
 
-        # The selected archetype is authoritative - the writer may not swap it.
-        if (vignette.archetype or "").strip().lower() != candidate.archetype.lower():
-            if vignette.archetype:
-                log.debug(
-                    "vignette %s returned '%s' for '%s'; restoring the selected label",
-                    index + 1,
-                    vignette.archetype,
-                    candidate.archetype,
-                )
-            vignette.archetype = candidate.archetype
+        # The selected archetype is authoritative. The writer supplies an
+        # evocative title for the page, but may not swap the underlying frame.
+        vignette.archetype = candidate.archetype
+        if not (vignette.archetype_title or "").strip():
+            vignette.archetype_title = candidate.archetype
 
         vignette.number = index + 1
         vignette.dimension = candidate.dimension
@@ -321,8 +316,8 @@ def _to_vignettes(
         vignette.supporting_slides = sorted(
             {s for s in vignette.supporting_slides if deck.slide(s) is not None}
         )
-        for bullet in vignette.evidence:
-            bullet.slides = sorted({s for s in bullet.slides if deck.slide(s) is not None})
+        for row in vignette.deck_cited_evidence:
+            row.slides = sorted({s for s in row.slides if deck.slide(s) is not None})
 
         # Fall back to the candidate's slides if the writer cited none.
         if not vignette.supporting_slides:
@@ -368,31 +363,37 @@ def _validate(analysis: Analysis, deck: Deck) -> None:
     for vignette in analysis.vignettes:
         key = vignette.archetype.strip().lower()
         if key in seen:
-            notes.append(f"Duplicate archetype in output: '{vignette.archetype}'.")
+            notes.append(f"Duplicate archetype in output: '{vignette.title}'.")
         seen.add(key)
 
-        if not vignette.evidence:
+        if not vignette.deck_cited_evidence:
             vignette.confidence = "low"
             notes.append(
-                f"'{vignette.archetype}' cites no deck evidence; marked low confidence."
+                f"'{vignette.title}' cites no deck evidence; marked low confidence."
             )
         if not vignette.supporting_slides:
             vignette.confidence = "low"
             notes.append(
-                f"'{vignette.archetype}' has no slide citation; marked low confidence."
+                f"'{vignette.title}' has no slide citation; marked low confidence."
             )
 
         # Promotional language is barred unless the deck is being quoted. Check
         # each field on its own: testing the concatenation meant one sentence
         # saying "the deck describes" disabled the check for the whole vignette.
-        for field in ("investor_frame", "why_it_fits", "investment_logic", "key_question"):
+        for field in (
+            "epigraph",
+            "investment_thesis",
+            "return_model",
+            "gating_milestone",
+            "closing_ic_question",
+        ):
             text = (getattr(vignette, field, "") or "").lower()
             if _is_attributed(text):
                 continue
             banned = next((b for b in ds.BANNED_LANGUAGE if b in text), None)
             if banned:
                 notes.append(
-                    f"'{vignette.archetype}' uses promotional language "
+                    f"'{vignette.title}' uses promotional language "
                     f"('{banned}') in {field.replace('_', ' ')}."
                 )
                 break

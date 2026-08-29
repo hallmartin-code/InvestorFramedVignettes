@@ -70,71 +70,99 @@ def build_subject(analysis: Analysis) -> str:
     return f"Deal archetypes: {name} ({count} investor frames)"
 
 
+def _evidence_html(vignette) -> str:
+    rows = "".join(
+        "<tr>"
+        f"<td style='padding:3px 10px 3px 0;font:600 11px/1.4 Arial,sans-serif;"
+        f"color:#5C6673;white-space:nowrap;vertical-align:top'>"
+        f"{html.escape(row.element)}</td>"
+        f"<td style='padding:3px 0;font:11px/1.45 Arial,sans-serif;color:#111820'>"
+        f"{html.escape(row.evidence)}</td>"
+        "</tr>"
+        for row in vignette.deck_cited_evidence
+    )
+    if not rows:
+        return ""
+    return (
+        "<table style='border-collapse:collapse;width:100%;margin:0 0 8px'>"
+        f"{rows}</table>"
+    )
+
+
 def _vignette_html(analysis: Analysis) -> str:
     blocks: List[str] = []
     for v in analysis.vignettes:
         colour = CONFIDENCE_COLOUR.get(v.confidence, "#5C6673")
-        bullets = "".join(
-            f"<li style='margin:0 0 3px'>{html.escape(b.statement)}</li>"
-            for b in v.evidence
-        )
         blocks.append(
-            f"<div style='margin:0 0 18px;padding:0 0 14px;"
-            f"border-bottom:1px solid #E3E8EE'>"
-            f"<p style='margin:0 0 5px;font:700 14px/1.3 Arial,sans-serif;color:#111820'>"
-            f"{v.number}. {html.escape(v.archetype)} "
+            "<div style='margin:0 0 20px;padding:0 0 16px;"
+            "border-bottom:1px solid #E3E8EE'>"
+            "<p style='margin:0 0 3px;font:600 10px/1.3 Arial,sans-serif;"
+            f"letter-spacing:.08em;color:#1F4E79'>VIGNETTE {v.number}</p>"
+            "<p style='margin:0 0 4px;font:700 15px/1.3 Arial,sans-serif;color:#111820'>"
+            f"{html.escape(v.title)} "
             f"<span style='font:600 10px/1 Arial,sans-serif;color:{colour}'>"
             f"&#9679; {html.escape(v.confidence)}</span></p>"
-            f"<p style='margin:0 0 6px;font:italic 13px/1.5 Arial,sans-serif;color:#1F4E79'>"
-            f"{html.escape(v.investor_frame)}</p>"
-            f"<p style='margin:0 0 6px;font:13px/1.5 Arial,sans-serif;color:#111820'>"
-            f"{html.escape(v.why_it_fits)}</p>"
-            + (
-                f"<ul style='margin:0 0 6px;padding-left:18px;"
-                f"font:12px/1.45 Arial,sans-serif;color:#5C6673'>{bullets}</ul>"
-                if bullets
-                else ""
-            )
-            + f"<p style='margin:0 0 4px;font:13px/1.5 Arial,sans-serif;color:#111820'>"
-            f"{html.escape(v.investment_logic)}</p>"
-            f"<p style='margin:0;font:600 12px/1.45 Arial,sans-serif;color:#9B2C2C'>"
-            f"Key question: {html.escape(v.key_question)}</p>"
-            f"<p style='margin:4px 0 0;font:11px/1.4 Arial,sans-serif;color:#8A9099'>"
-            f"{html.escape(v.source_note())}</p>"
-            f"</div>"
+            "<p style='margin:0 0 10px;font:italic 13px/1.5 Arial,sans-serif;"
+            f"color:#5C6673'>&ldquo;{html.escape(v.epigraph)}&rdquo;</p>"
+            + _part("Investment Thesis", v.investment_thesis)
+            + _label("Deck-Cited Evidence")
+            + _evidence_html(v)
+            + _part("Return Model", v.return_model)
+            + _part("Gating Milestone", v.gating_milestone)
+            + _label("Red Flag")
+            + "<p style='margin:0 0 8px;padding:8px 10px;background:#FBF0EF;"
+            "border-left:3px solid #9B2C2C;font:12px/1.5 Arial,sans-serif;"
+            f"color:#111820'>{html.escape(v.red_flag)}</p>"
+            + _part("Closing IC Question", v.closing_ic_question, bold=True)
+            + "</div>"
         )
     return "".join(blocks)
+
+
+def _label(text: str) -> str:
+    return (
+        "<p style='margin:0 0 3px;font:700 11px/1.4 Arial,sans-serif;color:#111820'>"
+        f"{html.escape(text)}</p>"
+    )
+
+
+def _part(label: str, text: str, bold: bool = False) -> str:
+    if not (text or "").strip():
+        return ""
+    weight = "600" if bold else "400"
+    return (
+        _label(label)
+        + f"<p style='margin:0 0 8px;font:{weight} 12px/1.5 Arial,sans-serif;"
+        f"color:#111820'>{html.escape(text)}</p>"
+    )
 
 
 def build_html(analysis: Analysis, disclaimer: str) -> str:
     provenance = analysis.provenance
     description = analysis.description()
     dimensions = ", ".join(analysis.dimensions_covered())
+    notes = provenance.ingest_warnings + provenance.truncations
 
     return f"""<!doctype html>
 <html><body style="margin:0;padding:24px;background:#F6F8FA">
-<div style="max-width:660px;margin:0 auto;background:#fff;border:1px solid #C9D1DA;
+<div style="max-width:680px;margin:0 auto;background:#fff;border:1px solid #C9D1DA;
             border-radius:10px;padding:26px 28px">
-  <h1 style="margin:0 0 2px;font:700 21px/1.25 Arial,sans-serif;color:#111820">
-    {html.escape(analysis.display_name())}</h1>
-  <p style="margin:0 0 4px;font:600 13px/1.4 Arial,sans-serif;color:#1F4E79">
-    Investor Deal Archetypes</p>
+  <h1 style="margin:0 0 3px;font:700 20px/1.25 Arial,sans-serif;color:#111820">
+    {html.escape(analysis.display_name())} - Investor-framed Vignettes</h1>
   <p style="margin:0 0 20px;font:13px/1.45 Arial,sans-serif;color:#5C6673">
-    {html.escape(description) if description else "One-page investor archetype summary"}</p>
+    {html.escape(description) if description else "Investor-framed deal archetypes"}</p>
 
   {_vignette_html(analysis)}
 
   <p style="margin:18px 0 0;padding-top:14px;border-top:1px solid #C9D1DA;
             font:11px/1.5 Arial,sans-serif;color:#5C6673">
-    The one-page summary is attached as a PDF.<br>
+    The full memo is attached as a Word document.<br>
     Frames span: {html.escape(dimensions) if dimensions else "n/a"}<br>
     Source: {html.escape(provenance.source_filename or "uploaded deck")}
     &middot; {provenance.source_page_count} slides
     &middot; {html.escape(provenance.model)}
     &middot; est. ${provenance.estimated_cost_usd:.3f}<br>
-    {("<br>".join(html.escape(n) for n in
-       (provenance.ingest_warnings + provenance.truncations)) + "<br>")
-     if (provenance.ingest_warnings or provenance.truncations) else ""}
+    {("<br>".join(html.escape(n) for n in notes) + "<br>") if notes else ""}
     {html.escape(disclaimer)}
   </p>
 </div>
@@ -143,25 +171,33 @@ def build_html(analysis: Analysis, disclaimer: str) -> str:
 
 def build_text(analysis: Analysis, disclaimer: str) -> str:
     name = analysis.display_name()
-    lines = [name, "=" * len(name), "Investor Deal Archetypes", ""]
+    heading = f"{name} - Investor-framed Vignettes"
+    lines = [heading, "=" * len(heading), ""]
     if analysis.description():
         lines += [analysis.description(), ""]
 
     for v in analysis.vignettes:
-        lines.append(f"{v.number}. {v.archetype.upper()}  [{v.confidence} confidence]")
-        lines.append(f"   Frame:    {v.investor_frame}")
-        lines.append(f"   Fits:     {v.why_it_fits}")
-        for bullet in v.evidence:
-            lines.append(f"   - {bullet.statement}")
-        lines.append(f"   Logic:    {v.investment_logic}")
-        lines.append(f"   Question: {v.key_question}")
-        if v.source_note():
-            lines.append(f"   {v.source_note()}")
+        lines.append(f"VIGNETTE {v.number}  [{v.confidence} confidence]")
+        lines.append(v.title.upper())
+        if v.epigraph:
+            lines.append(f'  "{v.epigraph}"')
+        lines.append("")
+        lines.append(f"  Investment Thesis:   {v.investment_thesis}")
+        if v.deck_cited_evidence:
+            lines.append("  Deck-Cited Evidence:")
+            for row in v.deck_cited_evidence:
+                slides = ", ".join(str(s) for s in sorted(set(row.slides)))
+                suffix = f" (Slides {slides})" if slides else ""
+                lines.append(f"    - {row.element}: {row.evidence}{suffix}")
+        lines.append(f"  Return Model:        {v.return_model}")
+        lines.append(f"  Gating Milestone:    {v.gating_milestone}")
+        lines.append(f"  Red Flag:            {v.red_flag}")
+        lines.append(f"  Closing IC Question: {v.closing_ic_question}")
         lines.append("")
 
     provenance = analysis.provenance
     lines += [
-        "The one-page summary is attached as a PDF.",
+        "The full memo is attached as a Word document.",
         f"Frames span: {', '.join(analysis.dimensions_covered()) or 'n/a'}",
         f"Source: {provenance.source_filename} ({provenance.source_page_count} slides), "
         f"{provenance.model}, est. ${provenance.estimated_cost_usd:.3f}",
