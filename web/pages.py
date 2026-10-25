@@ -499,7 +499,7 @@ _TEMPLATE = """<!DOCTYPE html>
   </div>
 
   <div class="card">
-    <div class="eyebrow">Deck Analyzer</div>
+    <div class="eyebrow">Investor-Framed Vignettes</div>
     <h1>Pitch Deck<span class="arrow">&rarr;</span><span class="to">Investor One&#8209;Pager</span></h1>
     <p class="lede">Upload a pitch deck and get a single-page PDF of five
        investor-framed vignettes, positioning the company in familiar deal

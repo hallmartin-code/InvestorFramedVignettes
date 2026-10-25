@@ -42,7 +42,7 @@ def test_index_serves_the_upload_page(client: TestClient):
     response = client.get("/")
     assert response.status_code == 200
     assert "TEN Capital Network" in response.text
-    assert "Deck Analyzer" in response.text
+    assert "Investor-Framed Vignettes" in response.text
 
 
 def test_page_advertises_only_formats_the_api_accepts(client: TestClient):
